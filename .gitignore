@@ -1,0 +1,21 @@
+node_modules/
+out/
+dist/
+release/
+coverage/
+.vite/
+*.tsbuildinfo
+*.log
+npm-debug.log*
+
+# Variables de entorno (la API key NUNCA se versiona)
+.env
+.env.local
+.env.*.local
+
+# Sistema
+.DS_Store
+Thumbs.db
+
+# Entorno Python legado del repo (no se usa en MOYA)
+venv_moya/

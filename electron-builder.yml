@@ -1,0 +1,33 @@
+appId: com.moya.visor3d
+productName: MOYA
+copyright: Copyright © 2026 Gabriel Franco
+directories:
+  output: dist
+  buildResources: build
+files:
+  - out/**/*
+  - package.json
+  - '!node_modules/**/*'
+asar: true
+npmRebuild: false
+compression: normal
+win:
+  executableName: MOYA
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+  artifactName: MOYA-${version}-${arch}-${target}.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: MOYA
+  artifactName: MOYA-${version}-setup.${ext}
+portable:
+  artifactName: MOYA-${version}-portable.${ext}
