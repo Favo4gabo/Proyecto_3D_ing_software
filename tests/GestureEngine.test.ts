@@ -278,9 +278,18 @@ describe('GestureEngine — escala a dos manos', () => {
     expect(types(events)).toContain('two_hand_scale_end')
     expect(engine.getStatus().scaling).toBe(false)
   })
+
+  it('no reinicia una pinza como gesto individual al terminar la escala de dos manos', () => {
+    const engine = new GestureEngine()
+    engine.update(both(0.32, 0.62), 0)
+    const release = engine.update(both(0.32, 0.62, 'pinch', 'open'), 33)
+    expect(types(release)).toContain('two_hand_scale_end')
+    expect(types(release)).not.toContain('pinch_start')
+    expect(types(engine.update([makeHand({ id: 'Left', cx: 0.32, mode: 'pinch' })], 66))).not.toContain('pinch_start')
+  })
 })
 
-describe('GestureEngine — configuración y estado', () => {
+describe('GestureEngine - configuración y estado', () => {
   it('usa el debounce por defecto de 400 ms y swipe de 450 ms', () => {
     expect(DEFAULT_GESTURE_CONFIG.eventCooldownMs).toBe(400)
     expect(DEFAULT_GESTURE_CONFIG.swipeCooldownMs).toBe(450)
@@ -310,5 +319,32 @@ describe('GestureEngine — configuración y estado', () => {
     const hand = makeHand({ mode: 'pinch' })
     hand.landmarks[8] = { x: Number.NaN, y: 0.2 }
     expect(engine.update([hand], 0)).toEqual([])
+  })
+})
+
+describe('GestureEngine - gestos de práctica', () => {
+  it('confirma apuntar solo tras una pose estable y termina al cambiar de pose', () => {
+    const engine = new GestureEngine()
+    expect(types(engine.update([makeHand({ mode: 'point' })], 0))).toEqual([])
+    expect(types(engine.update([makeHand({ mode: 'point' })], 399))).toEqual([])
+    expect(types(engine.update([makeHand({ mode: 'point' })], 400))).toContain('point_start')
+    expect(types(engine.update([makeHand({ mode: 'open' })], 433))).toContain('point_end')
+  })
+
+  it('confirma el canto de corte con estabilidad y permite moverlo', () => {
+    const engine = new GestureEngine()
+    expect(types(engine.update([makeHand({ mode: 'cut-edge' })], 0))).toEqual([])
+    const start = engine.update([makeHand({ mode: 'cut-edge' })], 400)
+    expect(types(start)).toContain('cut_edge_start')
+    const move = engine.update([makeHand({ mode: 'cut-edge', cx: 0.52 })], 433)
+    expect(types(move)).toContain('cut_edge_move')
+  })
+
+  it('emite restablecer una sola vez al mantener palma abierta y quieta', () => {
+    const engine = new GestureEngine()
+    expect(types(engine.update([makeHand({ mode: 'open' })], 0))).not.toContain('reset_hold')
+    expect(types(engine.update([makeHand({ mode: 'open' })], 1399))).not.toContain('reset_hold')
+    expect(types(engine.update([makeHand({ mode: 'open' })], 1400))).toContain('reset_hold')
+    expect(types(engine.update([makeHand({ mode: 'open' })], 1433))).not.toContain('reset_hold')
   })
 })

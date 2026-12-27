@@ -93,6 +93,10 @@ export interface MoyaAPI {
 export type TransformMode = 'translate' | 'rotate' | 'scale'
 /** Eje restringido para el arrastre gestual de piezas. */
 export type GestureAxis = 'x' | 'y' | 'z' | 'free'
+export type GestureTutorialStep = 'apuntar' | 'pinza' | 'rotar' | 'despiece' | 'corte' | 'restablecer'
+export type SilhouetteMode = 'guia' | 'esqueleto' | 'ocultar'
+export type BiometricsView = 'expandido' | 'minimizado' | 'cerrado'
+export type ModelSource = 'none' | 'user' | 'practice'
 
 export interface TransformState {
   /** Posición local de la pieza en el espacio normalizado del visor. */
@@ -197,6 +201,16 @@ export interface MoyaStoreState {
   lastGesture: GestureEvent | null
   /** Cambia para solicitar a SceneController que recentre la cámara. */
   cameraResetTick: number
+
+  /** Preferencias efímeras del tutorial y del monitor biométrico. */
+  modalAyuda: boolean
+  modoPractica: boolean
+  pasoGesto: GestureTutorialStep
+  siluetaVisible: SilhouetteMode
+  biometriaEstado: BiometricsView
+  /** Refleja el estado del stream; ocultar la UI no cambia este valor. */
+  camaraPausada: boolean
+  modelSource: ModelSource
 }
 
 export interface MoyaStoreActions {
@@ -222,6 +236,13 @@ export interface MoyaStoreActions {
   setOnline(online: boolean, checkedAt: number): void
   setLastGesture(gesture: GestureEvent | null): void
   requestCameraReset(): void
+  setModalAyuda(open: boolean): void
+  setModoPractica(enabled: boolean): void
+  setPasoGesto(step: GestureTutorialStep): void
+  setSiluetaVisible(mode: SilhouetteMode): void
+  setBiometriaEstado(view: BiometricsView): void
+  setCamaraPausada(paused: boolean): void
+  setModelSource(source: ModelSource): void
 }
 
 export interface MoyaStore extends MoyaStoreState, MoyaStoreActions {}
@@ -242,6 +263,13 @@ export type GestureType =
   | 'two_hand_scale_start'
   | 'two_hand_scale_move'
   | 'two_hand_scale_end'
+  | 'point_start'
+  | 'point_move'
+  | 'point_end'
+  | 'cut_edge_start'
+  | 'cut_edge_move'
+  | 'cut_edge_end'
+  | 'reset_hold'
   | 'swipe_left'
   | 'swipe_right'
   | 'swipe_up'
@@ -303,6 +331,13 @@ export type GestureEvent =
   | GestureEventBase<'two_hand_scale_start', ScaleStartPayload>
   | GestureEventBase<'two_hand_scale_move', ScaleMovePayload>
   | GestureEventBase<'two_hand_scale_end', ScaleEndPayload>
+  | GestureEventBase<'point_start', PointPayload>
+  | GestureEventBase<'point_move', MovePayload>
+  | GestureEventBase<'point_end', PointPayload>
+  | GestureEventBase<'cut_edge_start', PointPayload>
+  | GestureEventBase<'cut_edge_move', MovePayload>
+  | GestureEventBase<'cut_edge_end', PointPayload>
+  | GestureEventBase<'reset_hold', PointPayload>
   | GestureEventBase<'swipe_left', SwipePayload>
   | GestureEventBase<'swipe_right', SwipePayload>
   | GestureEventBase<'swipe_up', SwipePayload>

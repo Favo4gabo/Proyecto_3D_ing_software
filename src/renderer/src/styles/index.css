@@ -216,6 +216,102 @@
   }
 }
 
+@keyframes moya-gesture-check {
+  0% {
+    opacity: 0;
+    transform: scale(0.55) rotate(-12deg);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.16) rotate(3deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0);
+  }
+}
+
+.gesture-check-pop {
+  animation: moya-gesture-check 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.gg-point-index, .gg-point-pulse, .gg-pinch-index, .gg-pinch-thumb, .gg-contact,
+.gg-drag, .gg-orbit, .gg-lift, .gg-split-left, .gg-split-right, .gg-slice, .gg-reset-ring {
+  transform-box: view-box;
+  animation: 1.8s ease-in-out infinite;
+}
+
+.gg-point-index { transform-origin: 43px 48px; animation-name: gg-point-index; }
+.gg-point-pulse { transform-origin: 43px 18px; animation-name: gg-point-pulse; }
+.gg-pinch-index { transform-origin: 43px 48px; animation-name: gg-pinch-index; }
+.gg-pinch-thumb { transform-origin: 37px 62px; animation-name: gg-pinch-thumb; }
+.gg-contact     { animation-name: gg-contact; }
+.gg-drag        { animation-name: gg-drag; }
+.gg-orbit       { transform-origin: 45px 45px; animation-name: gg-orbit; animation-timing-function: linear; }
+.gg-lift        { animation-name: gg-lift; }
+.gg-split-left  { animation-name: gg-split-left; }
+.gg-split-right { animation-name: gg-split-right; }
+.gg-slice       { animation-name: gg-slice; }
+.gg-reset-ring  { transform-origin: 45px 45px; transform: rotate(-90deg); stroke-dasharray: 100; animation-name: gg-reset-ring; }
+
+.gg-progress { transition: stroke-dashoffset 100ms linear; }
+
+@keyframes gg-point-index {
+  0%, 100% { transform: scaleY(0.25); }
+  40%, 80% { transform: scaleY(1); }
+}
+@keyframes gg-point-pulse {
+  0%, 35% { opacity: 0; transform: scale(0.4); }
+  55%     { opacity: 1; }
+  90%, 100% { opacity: 0; transform: scale(1.4); }
+}
+@keyframes gg-pinch-index {
+  0%, 100% { transform: rotate(18deg); }
+  35%, 80% { transform: rotate(0deg); }
+}
+@keyframes gg-pinch-thumb {
+  0%, 100% { transform: rotate(-18deg); }
+  35%, 80% { transform: rotate(0deg); }
+}
+@keyframes gg-contact {
+  0%, 30%, 90%, 100% { opacity: 0; }
+  40%, 80% { opacity: 1; }
+}
+@keyframes gg-drag {
+  0%, 40%, 100% { transform: translateX(0); }
+  75% { transform: translateX(10px); }
+}
+@keyframes gg-orbit { to { transform: rotate(360deg); } }
+@keyframes gg-lift {
+  0%, 100% { transform: translateY(8px); }
+  50%, 75% { transform: translateY(-3px); }
+}
+@keyframes gg-split-left {
+  0%, 100% { transform: translateX(6px); opacity: 0.3; }
+  50%, 75% { transform: translateX(-2px); opacity: 1; }
+}
+@keyframes gg-split-right {
+  0%, 100% { transform: translateX(-6px); opacity: 0.3; }
+  50%, 75% { transform: translateX(2px); opacity: 1; }
+}
+@keyframes gg-slice {
+  0%, 15%  { transform: translateX(-24px); }
+  75%, 100% { transform: translateX(22px); }
+}
+@keyframes gg-reset-ring {
+  0%   { stroke-dashoffset: 100; }
+  75%, 100% { stroke-dashoffset: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gg-point-index, .gg-point-pulse, .gg-pinch-index, .gg-pinch-thumb, .gg-contact,
+  .gg-drag, .gg-orbit, .gg-lift, .gg-split-left, .gg-split-right, .gg-slice, .gg-reset-ring {
+    animation: none;
+  }
+  .gg-point-pulse { opacity: 0; }
+  .gg-progress { transition: none; }
+}
+
 @keyframes moya-fade-up {
   from {
     opacity: 0;

@@ -4,6 +4,7 @@ import { TransformControls } from 'three/examples/jsm/controls/TransformControls
 import type {
   BoundingBox,
   GestureEvent,
+  ModelSource,
   PartMeta,
   SelectedModelFile,
   TransformState,
@@ -17,7 +18,9 @@ import { DualClipManager } from './DualClipManager'
 import { disposeRendererCaches } from './MemoryUtils'
 import { clamp, worldDeltaToLocal } from './transformMath'
 
-type GestureSession = { kind: 'orbit' } | { kind: 'part'; partId: string }
+type GestureSession =
+  | { kind: 'orbit'; source: 'pinch' }
+  | { kind: 'part'; partId: string; source: 'pinch' | 'grab' }
 
 interface PointerDownState {
   x: number
@@ -387,12 +390,13 @@ export class SceneController {
   /*  Modelo                                                                 */
   /* ---------------------------------------------------------------------- */
 
-  async loadFiles(files: SelectedModelFile[]): Promise<void> {
-    if (!this.scene || !this.loader) return
+  async loadFiles(files: SelectedModelFile[], source: ModelSource = 'user'): Promise<boolean> {
+    if (!this.scene || !this.loader) return false
 
     const store = useMoyaStore.getState()
     store.setLoading(true, null)
     store.setModel(null)
+    store.setModelSource('none')
     store.setLoading(true, null)
 
     this.clearCurrentModel()
@@ -432,11 +436,15 @@ export class SceneController {
       // Aplicar estados iniciales de piezas (visibilidad/opacidad/color/transform).
       this.syncParts(meta.parts)
       this.refreshGizmoAttachment()
+      useMoyaStore.getState().setModelSource(source)
+      return true
     } catch (error) {
       console.error('[MOYA] Error cargando modelo:', error)
       this.clearCurrentModel()
       const raw = error instanceof Error ? error.message : 'No se pudo cargar el modelo.'
       useMoyaStore.getState().setLoading(false, this.toFriendlyLoadError(raw))
+      useMoyaStore.getState().setModelSource('none')
+      return false
     }
   }
 
@@ -444,6 +452,7 @@ export class SceneController {
     this.clearCurrentModel()
     const store = useMoyaStore.getState()
     store.setModel(null)
+    store.setModelSource('none')
     store.setLoading(false, null)
     this.resetCamera()
   }
@@ -723,9 +732,9 @@ export class SceneController {
         const hit = this.pickPartAtNormalized(event.payload.position)
         if (hit) {
           useMoyaStore.getState().setSelectedPart(hit)
-          this.activeGestures.set(event.handId, { kind: 'part', partId: hit })
+          this.activeGestures.set(event.handId, { kind: 'part', partId: hit, source: 'pinch' })
         } else {
-          this.activeGestures.set(event.handId, { kind: 'orbit' })
+          this.activeGestures.set(event.handId, { kind: 'orbit', source: 'pinch' })
         }
         break
       }
@@ -735,7 +744,7 @@ export class SceneController {
           this.pickPartAtNormalized(event.payload.position) ?? useMoyaStore.getState().selectedPartId
         if (hit) {
           useMoyaStore.getState().setSelectedPart(hit)
-          this.activeGestures.set(event.handId, { kind: 'part', partId: hit })
+          this.activeGestures.set(event.handId, { kind: 'part', partId: hit, source: 'grab' })
         }
         break
       }
@@ -746,7 +755,11 @@ export class SceneController {
         if (session.kind === 'orbit') {
           this.orbitBy(event.payload.delta)
         } else {
-          this.dragPartBy(session.partId, event.payload.delta)
+          if (useMoyaStore.getState().transformMode === 'rotate') {
+            this.rotatePartBy(session.partId, event.payload.delta)
+          } else {
+            this.dragPartBy(session.partId, event.payload.delta)
+          }
         }
         break
       }
@@ -759,13 +772,45 @@ export class SceneController {
         break
       }
 
-      case 'pinch_end':
+      case 'pinch_end': {
+        this.finishGestureSession(event.handId, 'pinch')
+        break
+      }
+
       case 'grab_end': {
-        const session = this.activeGestures.get(event.handId)
-        if (session?.kind === 'part') {
-          this.pushPartTransformToStore(session.partId)
+        this.finishGestureSession(event.handId, 'grab')
+        break
+      }
+
+      case 'point_start':
+      case 'point_move': {
+        const hit = this.pickPartAtNormalized(event.payload.position)
+        if (hit) useMoyaStore.getState().setSelectedPart(hit)
+        break
+      }
+
+      case 'point_end':
+      case 'cut_edge_end':
+        break
+
+      case 'cut_edge_start': {
+        if (useMoyaStore.getState().model) useMoyaStore.getState().setClip({ enabled: true })
+        break
+      }
+
+      case 'cut_edge_move': {
+        const store = useMoyaStore.getState()
+        if (store.model && store.clip.enabled) {
+          store.setClip({ offset: store.clip.offset + event.payload.delta[0] * 2.2 })
         }
-        this.activeGestures.delete(event.handId)
+        break
+      }
+
+      case 'reset_hold': {
+        const store = useMoyaStore.getState()
+        store.requestCameraReset()
+        store.setExplodeFactor(0)
+        store.setClip({ enabled: false, offset: 0 })
         break
       }
 
@@ -809,6 +854,13 @@ export class SceneController {
     }
   }
 
+  private finishGestureSession(handId: string, source: 'pinch' | 'grab'): void {
+    const session = this.activeGestures.get(handId)
+    if (!session || session.source !== source) return
+    if (session.kind === 'part') this.pushPartTransformToStore(session.partId)
+    this.activeGestures.delete(handId)
+  }
+
   private orbitBy(delta: Vec2): void {
     const camera = this.camera
     const controls = this.controls
@@ -835,6 +887,22 @@ export class SceneController {
     offset.setLength(distance)
     camera.position.copy(controls.target).add(offset)
     controls.update()
+  }
+
+  private rotatePartBy(partId: string, delta: Vec2): void {
+    const record = this.layer.getPart(partId)
+    if (!record) return
+    const rotation = record.meshA.rotation
+    rotation.x = clamp(rotation.x - delta[1] * Math.PI * 0.9, -Math.PI * 4, Math.PI * 4)
+    rotation.y = clamp(rotation.y - delta[0] * Math.PI * 0.9, -Math.PI * 4, Math.PI * 4)
+    const transform = this.readMeshTransform(record.meshA)
+    this.explode.applyUserTransform(partId, transform)
+
+    const now = performance.now()
+    if (now - this.lastTransformStoreSync > 90) {
+      this.lastTransformStoreSync = now
+      useMoyaStore.getState().updatePartTransform(partId, transform)
+    }
   }
 
   private dragPartBy(partId: string, delta: Vec2): void {

@@ -79,7 +79,8 @@ Main (ConnectivityMonitor, IPC, protocolo moya://) ⇄ Preload (window.moyaAPI)
   `moya://draco/`.
 - CSP en `src/renderer/index.html`: `script-src` incluye `'wasm-unsafe-eval'`,
   `blob:` y `moya:` (más `'unsafe-inline'` por el preamble de Vite en dev);
-  `connect-src` incluye `moya:`, `data:`, `blob:` y localhost/ws solo para dev.
+  `connect-src` incluye `moya:`, `data:`, `blob:` y localhost/ws solo para dev;
+  `media-src` incluye `moya:` para clips tutoriales locales.
   No uses CDNs ni añadas orígenes remotos sin justificarlo.
 
 ## Build y empaquetado
@@ -96,6 +97,9 @@ Main (ConnectivityMonitor, IPC, protocolo moya://) ⇄ Preload (window.moyaAPI)
   `userData` (previsto Sprint 2/3). No hay claves en Sprint 1.
 - Comprobación útil: `node -e "require('@electron/asar').listPackage('dist/win-unpacked/resources/app.asar')"`
   debe mostrar solo `out/**` y `package.json` (sin `node_modules`).
+- `public/models/demo-gestos.glb` se carga solo por petición del usuario. Los
+  clips opcionales viven en `public/tutorials/`; `GestureMedia` debe conservar el
+  fallback SVG cuando falte un archivo o no se pueda reproducir.
 
 ## Errores frecuentes
 

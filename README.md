@@ -34,10 +34,17 @@ libres en tiempo real y control gestual por cámara. El núcleo funciona
 - **Control gestual offline:** MediaPipe HandLandmarker con WASM y modelo
   `.task` locales (delegate GPU con caída automática a CPU), cámara 640×480 a
   30 FPS, filtro One Euro, pinza, puño/arrastre, swipe con palma abierta y
-  escala a dos manos, con debounce de 400–450 ms.
+  escala a dos manos. Incluye apuntar para seleccionar, rotación con pinza en
+  modo Rotar, desplazamiento del corte con canto de mano y restablecimiento con
+  palma abierta sostenida.
 - **Monitor biométrico:** vista previa de cámara con landmarks, estado del
   seguimiento, delegate activo, nº de manos, FPS del render, RAM y CPU de los
-  procesos de Electron, y último gesto detectado.
+  procesos de Electron, y último gesto detectado. Minimizar/ocultar el panel no
+  detiene la cámara; pausar la cámara sí libera el stream.
+- **Ayuda y práctica opcionales:** modal bajo demanda, demo GLB local de 89,9 KB,
+  guía fantasma/esqueleto, progreso de pose, check al completar y avance al paso
+  siguiente tras 850 ms. No se abre ni carga nada al arrancar; salir de la demo o
+  abrir un modelo de usuario libera los recursos del anterior.
 - **Offline-first:** sin red la app sigue siendo totalmente funcional; solo se
   muestra el indicador «Modo Offline». La conectividad se comprueba cada 25 s
   sin consumir ninguna clave.
@@ -65,9 +72,10 @@ npm run dev          # inicia la app en desarrollo con recarga en caliente
 ```
 
 Al arrancar, el monitor biométrico solicita la cámara automáticamente si está
-disponible y puede pausarse desde su botón. Pulsa **Abrir modelo** y selecciona
-un archivo principal (y sus recursos asociados, si los tiene). El menú de
-archivos admite selección múltiple.
+disponible y puede pausarse desde su botón. **Ayuda / Gestos** y **Cargar demo
+libre** son opcionales: el tutorial nunca aparece solo. Pulsa **Abrir modelo** y
+selecciona un archivo principal (y sus recursos asociados, si los tiene). El
+menú de archivos admite selección múltiple.
 
 ### Scripts
 
@@ -107,10 +115,21 @@ no está firmado digitalmente.
 | **Puño** | Desplaza la pieza seleccionada (o la que esté bajo la mano). |
 | **Palma abierta + swipe** | Izquierda/derecha: cambia de pieza. Arriba/abajo: ajusta el despiece ±20 %. |
 | **2 × Pinza** (una en cada mano) | Acercar/alejar la vista (dolly). |
+| **Índice extendido** | Mantén la pose 400 ms y apunta a una pieza para seleccionarla por raycast. |
+| **Pinza en modo Rotar** | Gira la pieza seleccionada; en modo Mover conserva el arrastre X/Y/Z. |
+| **Canto de la mano** | Activa el corte y desplaza su plano horizontalmente. |
+| **Palma abierta quieta** | Mantén 1,4 s para centrar la vista, quitar el despiece y desactivar el corte. |
 
 El seguimiento se apoya en landmarks; el umbral de pinza es 0,32 de ratio
-pulgar-índice / escala de mano, con histéresis para evitar parpadeo. Los gestos
-discretos tienen debounce (400 ms; swipe 450 ms).
+pulgar-índice / escala de mano, con histéresis para evitar parpadeo. Apuntar y
+canto de corte requieren 400 ms de pose estable; la práctica confirma durante
+420 ms y avanza opcionalmente al siguiente paso.
+
+Los clips de demostración son opcionales en `public/tutorials/`: `point.mp4`,
+`pinch-move.mp4`, `rotate.mp4`, `explode.mp4`, `cut-edge.mp4` y `reset.mp4` (se
+acepta `.webm`). Se recomiendan 6–8 s, 480×270 o 640×360 y ≤1,2 MB cada uno.
+Si faltan o fallan, cada tarjeta muestra un fallback SVG local. Esta entrega no
+incluye videos ni requiere descargas; el visor y la práctica funcionan offline.
 
 ## Variables de entorno
 
@@ -170,22 +189,27 @@ npm test
 npm run typecheck
 ```
 
-Sprint 1 incluye 49 pruebas Vitest repartidas en:
+La suite incluye 63 pruebas Vitest repartidas en:
 
 - `tests/OneEuroFilter.test.ts`: suavizado, valores no finitos, dt irregular.
-- `tests/GestureEngine.test.ts`: pinza, puño, swipe, escala a dos manos,
-  debounce/cooldown, manos múltiples y robustez ante datos inválidos.
+- `tests/GestureEngine.test.ts`: pinza, puño, apuntar, canto de corte, swipe,
+  restablecer, escala a dos manos, debounce/cooldown y regresiones.
+- `tests/poseClassifier.test.ts` y `tests/PracticeEngine.test.ts`: poses y
+  progreso/debounce de la práctica sin cámara ni MediaPipe.
 - `tests/geometryAndMath.test.ts`: planos de corte con rotación/escala/offset,
   normalización de normales, ángulos ↔ normal y conversión mundo→local.
 - `tests/layerAndClip.test.ts`: construcción de mitades, visibilidad/color/
   opacidad, despiece, transformaciones manuales, activación/restauración del
   corte y saneo de estado.
-- `tests/store.test.ts`: acciones del store, validaciones y límites.
+- `tests/store.test.ts`: acciones del store, validaciones, límites y estados
+  separados de práctica, monitor y cámara.
 
-Los modelos 3D reales no se versionan; para probar la carga usa cualquier
-modelo local propio. Smoke test recomendado tras empaquetar: `npm run
-build:unpack`, abrir `dist/win-unpacked/MOYA.exe`, cargar un modelo multi-pieza,
-activar Corte, despiece y probar el gizmo y los gestos.
+La demo ligera `public/models/demo-gestos.glb` sí se versiona; los modelos de
+trabajo del usuario no. Los clips bajo `public/tutorials/` son opcionales. Smoke
+test recomendado tras empaquetar: `npm run build:unpack`, abrir
+`dist/win-unpacked/MOYA.exe`, probar Ayuda / Gestos, cargar y salir de la demo,
+minimizar/ocultar el monitor y verificar que solo **Pausar cámara** detenga el
+seguimiento.
 
 ## Roadmap (Sprint 2/3 y post-MVP)
 

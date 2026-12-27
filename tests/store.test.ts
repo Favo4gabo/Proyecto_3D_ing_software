@@ -61,6 +61,12 @@ describe('useMoyaStore', () => {
     expect(state.gestureAxis).toBe('free')
     expect(state.online).toBe(true)
     expect(state.viewerStats.fps).toBe(0)
+    expect(state.modalAyuda).toBe(false)
+    expect(state.modoPractica).toBe(false)
+    expect(state.siluetaVisible).toBe('guia')
+    expect(state.biometriaEstado).toBe('expandido')
+    expect(state.camaraPausada).toBe(false)
+    expect(state.modelSource).toBe('none')
   })
 
   it('setModel carga el modelo, limpia selección y reinicia despiece', () => {
@@ -265,6 +271,30 @@ describe('useMoyaStore', () => {
     store.requestCameraReset()
     store.requestCameraReset()
     expect(useMoyaStore.getState().cameraResetTick).toBe(before + 2)
+  })
+
+  it('mantiene separadas la ayuda, práctica, visibilidad del monitor y pausa real de cámara', () => {
+    const store = useMoyaStore.getState()
+    store.setModalAyuda(true)
+    store.setBiometriaEstado('cerrado')
+    store.setCamaraPausada(false)
+    expect(useMoyaStore.getState().modalAyuda).toBe(true)
+    expect(useMoyaStore.getState().biometriaEstado).toBe('cerrado')
+    expect(useMoyaStore.getState().camaraPausada).toBe(false)
+
+    store.setModoPractica(true)
+    expect(useMoyaStore.getState().modoPractica).toBe(true)
+    expect(useMoyaStore.getState().modalAyuda).toBe(false)
+    expect(useMoyaStore.getState().pasoGesto).toBe('apuntar')
+    expect(useMoyaStore.getState().biometriaEstado).toBe('expandido')
+
+    store.setSiluetaVisible('esqueleto')
+    store.setCamaraPausada(true)
+    store.setModelSource('user')
+    expect(useMoyaStore.getState().siluetaVisible).toBe('esqueleto')
+    expect(useMoyaStore.getState().camaraPausada).toBe(true)
+    expect(useMoyaStore.getState().modelSource).toBe('user')
+    expect(useMoyaStore.getState().modoPractica).toBe(false)
   })
 
   it('createInitialMoyaState devuelve un estado nuevo e independiente', () => {

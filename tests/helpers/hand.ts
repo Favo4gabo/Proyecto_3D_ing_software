@@ -3,7 +3,7 @@ import type {
   LandmarkPoint
 } from '../../src/renderer/src/vision/GestureEngine'
 
-export type HandMode = 'open' | 'pinch' | 'fist'
+export type HandMode = 'open' | 'pinch' | 'fist' | 'point' | 'cut-edge'
 
 type Offset = readonly [number, number]
 
@@ -69,6 +69,34 @@ const PINCH: Record<number, Offset> = {
   4: [-0.11, -0.25]
 }
 
+const POINT: Record<number, Offset> = {
+  ...FIST,
+  5: OPEN[5]!,
+  6: OPEN[6]!,
+  7: OPEN[7]!,
+  8: OPEN[8]!
+}
+
+const CUT_EDGE: Record<number, Offset> = {
+  ...OPEN,
+  5: [-0.03, 0.06],
+  6: [-0.03, -0.06],
+  7: [-0.03, -0.16],
+  8: [-0.03, -0.25],
+  9: [-0.01, 0.05],
+  10: [-0.01, -0.08],
+  11: [-0.01, -0.19],
+  12: [-0.01, -0.29],
+  13: [0.01, 0.06],
+  14: [0.01, -0.06],
+  15: [0.01, -0.16],
+  16: [0.01, -0.25],
+  17: [0.03, 0.08],
+  18: [0.03, -0.03],
+  19: [0.03, -0.12],
+  20: [0.03, -0.2]
+}
+
 export interface HandOptions {
   id?: string
   cx?: number
@@ -79,7 +107,15 @@ export interface HandOptions {
 
 export function makeHand(options: HandOptions = {}): HandObservation {
   const { id = 'Right', cx = 0.5, cy = 0.55, mode = 'open', confidence = 0.95 } = options
-  const table = mode === 'pinch' ? PINCH : mode === 'fist' ? FIST : OPEN
+  const table = mode === 'pinch'
+    ? PINCH
+    : mode === 'fist'
+      ? FIST
+      : mode === 'point'
+        ? POINT
+        : mode === 'cut-edge'
+          ? CUT_EDGE
+          : OPEN
   const landmarks: LandmarkPoint[] = []
   for (let index = 0; index < 21; index += 1) {
     const offset = table[index]!

@@ -1,13 +1,14 @@
-import { FolderOpen, Layers, Lock } from 'lucide-react'
+import { FolderOpen, Layers, Lock, Move3D } from 'lucide-react'
 import { es } from '../i18n/es'
 import { BrandLogo } from './BrandLogo'
 
 interface EmptyStateProps {
   onOpenModel: () => void
+  onOpenDemo?: () => void
   disabled?: boolean
 }
 
-export function EmptyState({ onOpenModel, disabled = false }: EmptyStateProps): JSX.Element {
+export function EmptyState({ onOpenModel, onOpenDemo, disabled = false }: EmptyStateProps): JSX.Element {
   return (
     <div className="pointer-events-auto flex w-full justify-center">
       <div className="animate-fade-up w-full max-w-[500px] rounded-3xl border border-sky-400/15 bg-[#08101d]/80 p-7 text-center shadow-[0_40px_120px_-40px_rgba(14,165,233,0.35)] backdrop-blur-2xl">
@@ -46,6 +47,17 @@ export function EmptyState({ onOpenModel, disabled = false }: EmptyStateProps): 
           <FolderOpen size={16} />
           {es.empty.cta}
         </button>
+        {onOpenDemo ? (
+          <button
+            type="button"
+            onClick={onOpenDemo}
+            disabled={disabled}
+            className="btn-secondary mx-auto mt-2 px-4 py-2 text-[11px]"
+          >
+            <Move3D size={14} />
+            {es.tutorial.loadDemo}
+          </button>
+        ) : null}
 
         <div className="mt-6 flex items-start gap-2.5 rounded-xl border border-slate-800/80 bg-slate-950/40 p-3 text-left">
           <Layers size={15} className="mt-0.5 shrink-0 text-sky-400/80" />

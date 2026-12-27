@@ -18,8 +18,8 @@ getUserMedia 640×480 @30fps
   → HandLandmarker (VIDEO, numHands: 2, GPU con fallback CPU)
   → HandObservation[] (21 landmarks normalizados por mano)
   → GestureEngine.update(observaciones, performance.now())
-  → GestureEvent[] → HandTracker.onGestures
-  → BiometricMonitor → sceneController.handleGesture(event)
+  → GestureEvent[] → HandTracker.onGestures + HandTracker.onFrame
+  → BiometricMonitor → SceneController y PracticeEngine
 ```
 
 - **Assets 100 % offline** vía `moya://`:
@@ -49,7 +49,9 @@ getUserMedia 640×480 @30fps
   valor exacto; ignora `NaN`/infinitos; `Vec2OneEuroFilter` expone `last`.
 - **GestureEngine** (`GestureEngine.ts`): máquina pura sin DOM, con umbrales
   configurables (`DEFAULT_GESTURE_CONFIG`) y pruebas en
-  `tests/GestureEngine.test.ts` (18 casos). Reglas:
+  `tests/GestureEngine.test.ts` (22 casos). `handFeatures.ts` centraliza las
+  métricas y `poseClassifier.ts` clasifica poses para la guía sin otro modelo.
+  Reglas:
   - Coordenadas: entrada cruda de cámara; salida espejada en X (`1-x`).
   - **Pinza:** ratio distancia pulgar(4)-índice(8) / escala de mano (muñeca 0 →
     MCP medio 9); entra ≤ 0.32, sale > 0.44. Emite `pinch_start` (posición),
@@ -66,6 +68,11 @@ getUserMedia 640×480 @30fps
     muestras cada frame durante 260 ms; referencia con antigüedad ≥ 70 ms y
     objetivo 100 ms; umbrales `swipeThresholdX = 0.17`, `swipeThresholdY = 0.15`;
     emite `swipe_left|right|up|down` una vez y aplica cooldown de 450 ms.
+  - **Apuntar:** índice extendido, demás dedos recogidos; exige 400 ms estable y
+    emite `point_start/move/end` con posición normalizada espejada.
+  - **Canto de corte:** tres o más dedos extendidos y juntos; exige 400 ms y
+    emite `cut_edge_start/move/end`.
+  - **Restablecer:** palma abierta quieta durante 1,4 s emite `reset_hold` una vez.
   - **Debounce:** eventos discretos (flancos de inicio y swipe) con cooldown de
     400 ms (`GESTURE_TIMING.eventCooldownMs`); los `end` no se bloquean.
     `reset()` limpia estado y cooldowns.
@@ -73,6 +80,10 @@ getUserMedia 640×480 @30fps
   - `pinch_start`: selecciona la pieza bajo el punto normalizado (raycast) o
     inicia órbita de cámara si el espacio está vacío.
   - `pinch_move`: arrastra la pieza de la sesión o hace órbita.
+    Si el modo de transformación del store es `rotate`, la pinza gira la pieza.
+  - `point_start/move`: raycast por la punta del índice y selección de pieza.
+  - `cut_edge_start/move`: activa el corte y desplaza su offset en X.
+  - `reset_hold`: centra cámara, quita despiece y desactiva corte.
   - `grab_start/grab_move`: selecciona/arrastra la pieza (o la seleccionada).
   - `pinch_end/grab_end`: cierra sesión y vuelca la transformación al store.
   - `two_hand_scale_move`: dolly de cámara con el ratio (limitado 0.8..1.25).
@@ -80,16 +91,19 @@ getUserMedia 640×480 @30fps
     `explodeFactor` ±0.2.
   - `lastGesture` del store solo se actualiza con eventos que no son
     `_move`/`_end` (se muestra en el HUD).
-- **BiometricMonitor:** inicia el tracker automáticamente al montar, bota el
-  vídeo 4:3 con overlay y estados, permite pausar/reanudar cámara, consulta
+- **BiometricMonitor:** inicia el tracker automáticamente al montar, mantiene el
+  elemento de vídeo montado fuera de pantalla al minimizar/ocultar la UI, permite
+  pausar/reanudar cámara de forma independiente, integra `PracticeEngine` y
+  `PracticeGuideOverlay`, consulta
   `window.moyaAPI.getMetrics()` cada 1.5 s y muestra FPS del render, RAM, CPU,
   delegate, nº de manos y último gesto. La cámara es opcional: si falla, el
   visor y el ratón siguen funcionando.
 
 ## Pruebas y verificación
 
-- `tests/OneEuroFilter.test.ts` (6) y `tests/GestureEngine.test.ts` (18) usan
-  landmarks sintéticos (`tests/helpers/hand.ts`) sin cámara ni MediaPipe.
+- `tests/OneEuroFilter.test.ts`, `GestureEngine.test.ts`, `poseClassifier.test.ts`
+  y `PracticeEngine.test.ts` usan landmarks sintéticos (`tests/helpers/hand.ts`)
+  sin cámara ni MediaPipe.
 - Smoke test manual: `dist/win-unpacked/MOYA.exe` o `npm run dev`; comprobar
   vista previa de cámara, overlay de landmarks, delegate GPU/CPU, pinza/puño/
   swipe/escala y que el HUD muestre el último gesto. La cámara real del usuario
@@ -98,8 +112,8 @@ getUserMedia 640×480 @30fps
 
 ## Voz/NLU (Sprint 2/3 — NO implementado)
 
-Contratos reservados en `shared/types.ts`: `VoiceIntent`, `VoiceCommand`,
-`GestureEvent` (no implementar aún salvo petición explícita). Diseño previsto:
+Contratos reservados en `shared/types.ts`: `VoiceIntent` y `VoiceCommand`.
+`GestureEvent` ya es el contrato activo de la cámara y el motor. Diseño previsto:
 
 - **Reconocimiento offline:** Vosk (modelo español en `userData` o recurso
   local), en un Web Worker o proceso utilitario; nunca bloquear el render.

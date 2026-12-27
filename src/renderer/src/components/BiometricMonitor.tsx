@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, CameraOff, Cpu, Gauge, Hand, Loader2, MemoryStick } from 'lucide-react'
+import { Camera, CameraOff, Check, ChevronLeft, ChevronRight, Cpu, EyeOff, Gauge, Hand, Loader2, Maximize2, MemoryStick, Minimize2 } from 'lucide-react'
 import { es } from '../i18n/es'
 import { sceneController } from '../engine/SceneController'
 import { useMoyaStore } from '../store/useMoyaStore'
 import { HandTracker, type HandTrackerStatus } from '../vision/HandTracker'
+import { PracticeEngine, type PracticeSnapshot } from '../practice/PracticeEngine'
+import { PRACTICE_AUTO_ADVANCE_MS, PRACTICE_STEPS } from '../practice/practiceSteps'
+import { PracticeGuideOverlay } from './PracticeGuideOverlay'
 
 const INITIAL_STATUS: HandTrackerStatus = {
   phase: 'idle',
@@ -27,15 +30,31 @@ const RUNNING_PHASES: ReadonlyArray<HandTrackerStatus['phase']> = [
  */
 export function BiometricMonitor(): JSX.Element {
   const [status, setStatus] = useState<HandTrackerStatus>(INITIAL_STATUS)
+  const panelRef = useRef<HTMLElement | null>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const overlayRef = useRef<HTMLCanvasElement | null>(null)
   const trackerRef = useRef<HandTracker | null>(null)
+  const practiceEngineRef = useRef(new PracticeEngine())
+  const advanceTimerRef = useRef<number | null>(null)
+  const completedStepRef = useRef<string | null>(null)
+  const lastProgressPublishRef = useRef(0)
+  const [practice, setPractice] = useState<PracticeSnapshot>({ progress: 0, completed: false })
 
   const fps = useMoyaStore((state) => state.viewerStats.fps)
   const ramMB = useMoyaStore((state) => state.systemMetrics.ramMB)
   const cpuPercent = useMoyaStore((state) => state.systemMetrics.cpuPercent)
   const lastGesture = useMoyaStore((state) => state.lastGesture)
   const online = useMoyaStore((state) => state.online)
+  const biometriaEstado = useMoyaStore((state) => state.biometriaEstado)
+  const modoPractica = useMoyaStore((state) => state.modoPractica)
+  const modelSource = useMoyaStore((state) => state.modelSource)
+  const pasoGesto = useMoyaStore((state) => state.pasoGesto)
+  const siluetaVisible = useMoyaStore((state) => state.siluetaVisible)
+  const camaraPausada = useMoyaStore((state) => state.camaraPausada)
+  const expanded = biometriaEstado === 'expandido'
+  const panelVisibility = expanded
+    ? 'pointer-events-auto w-[292px] rounded-2xl border border-slate-700/60 bg-[#080f1b]/90 p-2.5 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.95)] backdrop-blur-xl'
+    : 'pointer-events-none fixed -left-[10000px] top-0 w-[292px] opacity-0'
 
   /* Cámara + MediaPipe offline + gestos */
   useEffect(() => {
@@ -46,10 +65,41 @@ export function BiometricMonitor(): JSX.Element {
     const tracker = new HandTracker({
       video,
       overlay,
-      onStatus: (next) => setStatus(next),
+      onStatus: (next) => {
+        setStatus(next)
+        useMoyaStore.getState().setCamaraPausada(
+          next.phase === 'stopped' || next.phase === 'idle' || next.phase === 'error'
+        )
+      },
       onGestures: (events) => {
+        const state = useMoyaStore.getState()
+        if (state.modalAyuda && !state.modoPractica) return
         for (const event of events) {
           sceneController.handleGesture(event)
+        }
+      },
+      onFrame: (frame) => {
+        const state = useMoyaStore.getState()
+        if (!state.modoPractica || state.modelSource !== 'practice' || state.camaraPausada) return
+        if (completedStepRef.current === state.pasoGesto) return
+
+        const next = practiceEngineRef.current.update(state.pasoGesto, frame, state.transformMode)
+        const now = performance.now()
+        const firstCompletion = next.completed && completedStepRef.current !== state.pasoGesto
+        if (firstCompletion || (!next.completed && now - lastProgressPublishRef.current >= 80)) {
+          lastProgressPublishRef.current = now
+          setPractice(next)
+        }
+
+        if (next.completed && completedStepRef.current !== state.pasoGesto) {
+          completedStepRef.current = state.pasoGesto
+          const completedStep = state.pasoGesto
+          advanceTimerRef.current = window.setTimeout(() => {
+            const current = useMoyaStore.getState()
+            if (!current.modoPractica || current.pasoGesto !== completedStep) return
+            const index = PRACTICE_STEPS.findIndex((item) => item.id === completedStep)
+            current.setPasoGesto(PRACTICE_STEPS[(index + 1) % PRACTICE_STEPS.length]!.id)
+          }, PRACTICE_AUTO_ADVANCE_MS)
         }
       }
     })
@@ -61,6 +111,30 @@ export function BiometricMonitor(): JSX.Element {
       trackerRef.current = null
       tracker.dispose()
     }
+  }, [])
+
+  useEffect(() => {
+    trackerRef.current?.setSkeletonVisible(siluetaVisible !== 'ocultar')
+  }, [siluetaVisible])
+
+  useEffect(() => {
+    const panel = panelRef.current
+    if (!panel) return
+    if (expanded) panel.removeAttribute('inert')
+    else panel.setAttribute('inert', '')
+  }, [expanded])
+
+  useEffect(() => {
+    practiceEngineRef.current.reset(pasoGesto)
+    completedStepRef.current = null
+    if (advanceTimerRef.current !== null) window.clearTimeout(advanceTimerRef.current)
+    advanceTimerRef.current = null
+    lastProgressPublishRef.current = 0
+    setPractice({ progress: 0, completed: false })
+  }, [modoPractica, pasoGesto, camaraPausada])
+
+  useEffect(() => () => {
+    if (advanceTimerRef.current !== null) window.clearTimeout(advanceTimerRef.current)
   }, [])
 
   /* Métricas del proceso (Main → IPC) */
@@ -100,14 +174,23 @@ export function BiometricMonitor(): JSX.Element {
     const tracker = trackerRef.current
     if (!tracker) return
     if (RUNNING_PHASES.includes(tracker.getStatus().phase)) {
+      useMoyaStore.getState().setCamaraPausada(true)
       tracker.stop()
     } else {
+      useMoyaStore.getState().setCamaraPausada(false)
       void tracker.start()
     }
   }
 
+  const practiceStepIndex = PRACTICE_STEPS.findIndex((step) => step.id === pasoGesto)
+  const movePracticeStep = (direction: -1 | 1): void => {
+    const next = (practiceStepIndex + direction + PRACTICE_STEPS.length) % PRACTICE_STEPS.length
+    useMoyaStore.getState().setPasoGesto(PRACTICE_STEPS[next]!.id)
+  }
+
   return (
-    <section className="pointer-events-auto w-[292px] rounded-2xl border border-slate-700/60 bg-[#080f1b]/90 p-2.5 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.95)] backdrop-blur-xl">
+    <>
+    <section ref={panelRef} aria-hidden={!expanded} className={panelVisibility}>
       {/* Cabecera */}
       <div className="mb-2 flex items-center justify-between gap-2 px-0.5">
         <div className="flex min-w-0 items-center gap-1.5">
@@ -125,15 +208,35 @@ export function BiometricMonitor(): JSX.Element {
           </h2>
         </div>
 
-        <button
-          type="button"
-          onClick={toggleCamera}
-          title={isRunning ? es.actions.pauseCamera : es.actions.startCamera}
-          className="flex shrink-0 items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-800/60 px-2 py-1 text-[10px] font-semibold text-slate-300 transition-colors hover:border-sky-400/40 hover:text-sky-200"
-        >
-          {isRunning ? <CameraOff size={12} /> : <Camera size={12} />}
-          {isRunning ? es.actions.pauseCamera : es.actions.startCamera}
-        </button>
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={toggleCamera}
+            title={isRunning ? es.actions.pauseCamera : es.actions.startCamera}
+            aria-label={isRunning ? es.actions.pauseCamera : es.actions.startCamera}
+            className="icon-btn h-7 w-7"
+          >
+            {isRunning ? <CameraOff size={12} /> : <Camera size={12} />}
+          </button>
+          <button
+            type="button"
+            onClick={() => useMoyaStore.getState().setBiometriaEstado('minimizado')}
+            title={es.monitor.minimize}
+            aria-label={es.monitor.minimize}
+            className="icon-btn h-7 w-7"
+          >
+            <Minimize2 size={13} />
+          </button>
+          <button
+            type="button"
+            onClick={() => useMoyaStore.getState().setBiometriaEstado('cerrado')}
+            title={es.monitor.hide}
+            aria-label={es.monitor.hide}
+            className="icon-btn h-7 w-7"
+          >
+            <EyeOff size={13} />
+          </button>
+        </div>
       </div>
 
       {/* Vista previa de cámara + landmarks */}
@@ -156,6 +259,14 @@ export function BiometricMonitor(): JSX.Element {
             isReady ? 'opacity-100' : 'opacity-0'
           }`}
         />
+        {modoPractica && modelSource === 'practice' ? (
+          <PracticeGuideOverlay
+            step={pasoGesto}
+            mode={siluetaVisible}
+            progress={practice.progress}
+            completed={practice.completed}
+          />
+        ) : null}
 
         {/* Estado superpuesto */}
         {!isReady ? (
@@ -220,6 +331,74 @@ export function BiometricMonitor(): JSX.Element {
         ) : null}
       </div>
 
+      {modoPractica && modelSource === 'practice' ? (
+        <div className="mt-2 space-y-1.5">
+          <div className={`flex min-h-9 items-center gap-2 rounded-lg border px-2.5 py-2 ${practice.completed ? 'border-emerald-400/30 bg-emerald-400/[0.07]' : 'border-slate-800 bg-slate-950/55'}`}>
+            {practice.completed ? (
+              <span className="gesture-check-pop grid h-5 w-5 shrink-0 place-items-center rounded-full bg-emerald-400/15 text-emerald-300">
+                <Check size={13} strokeWidth={3} />
+              </span>
+            ) : (
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-sky-400" />
+            )}
+            <p
+              className={`min-w-0 flex-1 truncate text-[9px] font-semibold ${practice.completed ? 'text-emerald-200' : isReady ? 'text-slate-300' : 'text-amber-200'}`}
+              title={practice.completed ? es.tutorial.completed : isReady ? es.tutorial.steps[pasoGesto].instruction : es.tutorial.cameraRequired}
+            >
+              {!isReady
+                ? es.tutorial.cameraRequired
+                : practice.completed
+                  ? es.tutorial.completed
+                  : es.tutorial.steps[pasoGesto].instruction}
+            </p>
+            {isReady ? (
+              <div
+                role="progressbar"
+                aria-label={es.tutorial.currentStep}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(Math.max(0, Math.min(1, practice.progress)) * 100)}
+                className="h-1 w-12 shrink-0 overflow-hidden rounded-full bg-slate-800"
+              >
+                <div className={`h-full rounded-full transition-[width] duration-100 ${practice.completed ? 'bg-emerald-400' : 'bg-sky-400'}`} style={{ width: `${Math.round(Math.max(0, Math.min(1, practice.progress)) * 100)}%` }} />
+              </div>
+            ) : null}
+          </div>
+          <div className="flex items-center justify-between gap-1">
+            <button type="button" className="icon-btn h-6 w-6" onClick={() => movePracticeStep(-1)} title={es.tutorial.previous} aria-label={es.tutorial.previous}>
+              <ChevronLeft size={13} />
+            </button>
+            <p className="min-w-0 flex-1 truncate text-center text-[9px] font-semibold text-slate-300">
+              {practiceStepIndex + 1}/{PRACTICE_STEPS.length} · {es.tutorial.steps[pasoGesto].title}
+            </p>
+            <button type="button" className="icon-btn h-6 w-6" onClick={() => movePracticeStep(1)} title={es.tutorial.next} aria-label={es.tutorial.next}>
+              <ChevronRight size={13} />
+            </button>
+          </div>
+          <div className="grid grid-cols-3 gap-1 rounded-lg border border-slate-800 bg-slate-950/50 p-1" role="group" aria-label={es.tutorial.title}>
+            {(['guia', 'esqueleto', 'ocultar'] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => useMoyaStore.getState().setSiluetaVisible(mode)}
+                aria-pressed={siluetaVisible === mode}
+                className={`rounded-md px-1 py-1 text-[9px] font-semibold transition-colors ${siluetaVisible === mode ? 'bg-sky-400/15 text-sky-100' : 'text-slate-500 hover:text-slate-200'}`}
+              >
+                {es.tutorial.silhouette[mode]}
+              </button>
+            ))}
+          </div>
+          <div className="flex gap-1">
+            <button type="button" className="btn-secondary flex-1 justify-center px-1.5 py-1.5 text-[9px]" onClick={() => useMoyaStore.getState().setModoPractica(false)}>
+              {es.tutorial.skip}
+            </button>
+            <button type="button" className="btn-danger-ghost flex-1 justify-center px-1.5 py-1.5 text-[9px]" onClick={() => sceneController.unloadModel()}>
+              {es.tutorial.exitDemo}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       {/* Métricas */}
       <div className="mt-2 grid grid-cols-3 gap-1.5">
         <div className="rounded-lg border border-slate-800/80 bg-slate-950/50 px-2 py-1.5">
@@ -272,5 +451,23 @@ export function BiometricMonitor(): JSX.Element {
         </span>
       </div>
     </section>
+    {biometriaEstado === 'minimizado' ? (
+      <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-slate-700/80 bg-[#080f1b]/95 px-3 py-2 shadow-xl backdrop-blur-xl">
+        <span className={`h-2 w-2 rounded-full ${isReady ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]' : 'bg-slate-600'}`} />
+        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-300">{es.monitor.title}</span>
+        <span className="font-mono text-[10px] text-sky-200">{fps > 0 ? `${fps} FPS` : '— FPS'}</span>
+        <span className="text-[9px] text-slate-500">{camaraPausada ? es.monitor.cameraPaused : es.monitor.cameraRunning}</span>
+        <button
+          type="button"
+          className="icon-btn h-6 w-6"
+          onClick={() => useMoyaStore.getState().setBiometriaEstado('expandido')}
+          title={es.monitor.restore}
+          aria-label={es.monitor.restore}
+        >
+          <Maximize2 size={12} />
+        </button>
+      </div>
+    ) : null}
+    </>
   )
 }

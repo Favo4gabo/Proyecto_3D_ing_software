@@ -15,6 +15,7 @@ import { TopBar } from './components/TopBar'
 import { Sidebar } from './components/Sidebar'
 import { EmptyState } from './components/EmptyState'
 import { BiometricMonitor } from './components/BiometricMonitor'
+import { GesturesHelpModal } from './components/help/GesturesHelpModal'
 
 function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '—'
@@ -29,6 +30,8 @@ export default function App(): JSX.Element {
   const clearLoadError = useMoyaStore((state) => state.clearLoadError)
   const clip = useMoyaStore((state) => state.clip)
   const explodeFactor = useMoyaStore((state) => state.explodeFactor)
+  const modalAyuda = useMoyaStore((state) => state.modalAyuda)
+  const modelSource = useMoyaStore((state) => state.modelSource)
 
   const viewportRef = useRef<HTMLDivElement | null>(null)
 
@@ -97,7 +100,35 @@ export default function App(): JSX.Element {
       return
     }
 
-    await sceneController.loadFiles(result.files)
+    await sceneController.loadFiles(result.files, 'user')
+  }, [])
+
+  const loadDemo = useCallback(async (withPractice: boolean): Promise<void> => {
+    const store = useMoyaStore.getState()
+    if (store.loading) return
+    store.setModalAyuda(false)
+    store.setLoading(true, null)
+
+    try {
+      const response = await fetch('moya://models/demo-gestos.glb')
+      if (!response.ok) throw new Error(es.tutorial.modelError)
+      const data = new Uint8Array(await response.arrayBuffer())
+      if (data.byteLength === 0 || data.byteLength > 2 * 1024 * 1024) {
+        throw new Error(es.tutorial.modelError)
+      }
+      const loaded = await sceneController.loadFiles(
+        [{ name: 'demo-gestos.glb', ext: 'glb', size: data.byteLength, data }],
+        'practice'
+      )
+      if (!loaded) return
+
+      const current = useMoyaStore.getState()
+      current.setModoPractica(withPractice)
+      if (withPractice) current.setBiometriaEstado('expandido')
+    } catch (error) {
+      const message = error instanceof Error ? error.message : es.tutorial.modelError
+      useMoyaStore.getState().setLoading(false, message)
+    }
   }, [])
 
   const handleOpenModel = useCallback((): void => {
@@ -129,6 +160,16 @@ export default function App(): JSX.Element {
         onResetCamera={handleResetCamera}
         onCloseModel={handleCloseModel}
       />
+
+      {modalAyuda ? (
+        <GesturesHelpModal
+          hasUserModel={Boolean(model && modelSource === 'user')}
+          loading={loading}
+          onClose={() => useMoyaStore.getState().setModalAyuda(false)}
+          onLoadDemo={() => void loadDemo(false)}
+          onStartPractice={() => void loadDemo(true)}
+        />
+      ) : null}
 
       <div className="relative z-10 flex min-h-0 flex-1 gap-3 p-3">
         {/* Visor 3D */}
@@ -190,7 +231,11 @@ export default function App(): JSX.Element {
           {showEmpty || showError ? (
             <div className="absolute inset-y-0 left-0 right-[304px] z-10 grid place-items-center p-4">
               {showEmpty ? (
-                <EmptyState onOpenModel={handleOpenModel} disabled={loading} />
+                <EmptyState
+                  onOpenModel={handleOpenModel}
+                  onOpenDemo={() => void loadDemo(false)}
+                  disabled={loading}
+                />
               ) : null}
               {showError ? (
                 <div className="animate-fade-up w-full max-w-[480px] rounded-3xl border border-amber-400/20 bg-[#0b101b]/90 p-7 text-center shadow-[0_40px_120px_-40px_rgba(245,158,11,0.25)] backdrop-blur-2xl">

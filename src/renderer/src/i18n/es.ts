@@ -188,12 +188,87 @@ export const es = {
       two_hand_scale_start: 'Escala a dos manos',
       two_hand_scale_move: 'Escala a dos manos',
       two_hand_scale_end: 'Escala a dos manos',
+      point_start: 'Apuntar',
+      point_move: 'Apuntar',
+      point_end: 'Apuntar',
+      cut_edge_start: 'Canto de corte',
+      cut_edge_move: 'Canto de corte',
+      cut_edge_end: 'Canto de corte',
+      reset_hold: 'Restablecer',
       swipe_left: 'Swipe ←',
       swipe_right: 'Swipe →',
       swipe_up: 'Swipe ↑',
       swipe_down: 'Swipe ↓'
     },
     none: 'Sin gestos todavía'
+  },
+
+  tutorial: {
+    button: 'Ayuda / Gestos',
+    title: 'Guía de gestos',
+    subtitle: 'Instrucciones opcionales · cámara y procesamiento locales',
+    close: 'Cerrar ayuda',
+    continue: 'Seguir en el visor',
+    previous: 'Gesto anterior',
+    next: 'Gesto siguiente',
+    loadDemo: 'Cargar demo libre',
+    practice: 'Probar en el visor con modelo demo',
+    skip: 'Omitir guía',
+    exitDemo: 'Salir de la demo',
+    currentStep: 'Paso de práctica',
+    gestureLabel: 'Gesto',
+    completed: 'Gesto completado',
+    waiting: 'Mantén la pose y completa el movimiento',
+    cameraRequired: 'Activa la cámara para validar este gesto',
+    replacingModel: 'La práctica cerrará el modelo actual. Sus cambios no se guardan.',
+    cancelReplace: 'Conservar mi modelo',
+    confirmReplace: 'Continuar con la demo',
+    modelError: 'No se pudo cargar la demo local de gestos.',
+    videoLabel: 'Demostración visual del gesto',
+    fallbackLabel: 'Ilustración de referencia del gesto',
+    silhouette: {
+      guia: 'Guía',
+      esqueleto: 'Esqueleto',
+      ocultar: 'Ocultar'
+    },
+    steps: {
+      apuntar: {
+        title: 'Apuntar y seleccionar',
+        description: 'Extiende el índice y apunta a una pieza durante un instante para seleccionarla por raycast.',
+        instruction: 'Índice extendido · otros dedos relajados',
+        media: 'point.mp4'
+      },
+      pinza: {
+        title: 'Pinza: mover X / Y / Z',
+        description: 'Haz pinza sobre una pieza y arrastra. El eje se limita desde el control de gesto en la pestaña Pieza.',
+        instruction: 'Pulgar + índice · arrastra con suavidad',
+        media: 'pinch-move.mp4'
+      },
+      rotar: {
+        title: 'Rotar una pieza',
+        description: 'Selecciona Rotar en la pestaña Pieza y usa la pinza para girar la pieza seleccionada.',
+        instruction: 'Modo Rotar · pinza sostenida · movimiento',
+        media: 'rotate.mp4'
+      },
+      despiece: {
+        title: 'Despiece / explosión',
+        description: 'Con la palma abierta, desliza arriba para aumentar el despiece o abajo para reducirlo.',
+        instruction: 'Palma abierta · swipe vertical',
+        media: 'explode.mp4'
+      },
+      corte: {
+        title: 'Mover el plano de corte',
+        description: 'Desliza el canto de la mano horizontalmente; MOYA activa el corte GPU y desplaza el plano.',
+        instruction: 'Dedos juntos de canto · desliza horizontalmente',
+        media: 'cut-edge.mp4'
+      },
+      restablecer: {
+        title: 'Restablecer vista',
+        description: 'Mantén la palma abierta y quieta para centrar la cámara y limpiar despiece y corte.',
+        instruction: 'Palma abierta · mantenla quieta 1,4 s',
+        media: 'reset.mp4'
+      }
+    }
   },
 
   monitor: {
@@ -207,6 +282,12 @@ export const es = {
       hands: 'Manos'
     },
     lastGesture: 'Último gesto',
+    minimize: 'Minimizar monitor (no pausa la cámara)',
+    hide: 'Ocultar monitor (los gestos siguen activos)',
+    show: 'Mostrar biometría',
+    restore: 'Restaurar monitor',
+    cameraRunning: 'Cámara activa',
+    cameraPaused: 'Cámara pausada',
     phases: {
       idle: 'Cámara en espera',
       'requesting-camera': 'Solicitando cámara…',

@@ -37,6 +37,8 @@ const MIME_TYPES: Record<string, string> = {
   '.task': 'application/octet-stream',
   '.bin': 'application/octet-stream',
   '.png': 'image/png',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',

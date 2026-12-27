@@ -1,4 +1,4 @@
-import { FolderOpen, Loader2, RotateCcw, Wifi, WifiOff, X } from 'lucide-react'
+import { Camera, CameraOff, CircleHelp, FolderOpen, Loader2, RotateCcw, Wifi, WifiOff, X } from 'lucide-react'
 import { es } from '../i18n/es'
 import { useMoyaStore } from '../store/useMoyaStore'
 import { BrandLogo } from './BrandLogo'
@@ -13,6 +13,8 @@ export function TopBar({ onOpenModel, onResetCamera, onCloseModel }: TopBarProps
   const loading = useMoyaStore((state) => state.loading)
   const model = useMoyaStore((state) => state.model)
   const online = useMoyaStore((state) => state.online)
+  const biometriaEstado = useMoyaStore((state) => state.biometriaEstado)
+  const camaraPausada = useMoyaStore((state) => state.camaraPausada)
 
   return (
     <header className="relative z-20 flex h-[62px] shrink-0 items-center justify-between gap-4 border-b border-slate-800/70 bg-[#070c16]/80 px-4 backdrop-blur-xl">
@@ -59,6 +61,30 @@ export function TopBar({ onOpenModel, onResetCamera, onCloseModel }: TopBarProps
           <RotateCcw size={14} />
           <span className="hidden lg:inline">{es.actions.resetCamera}</span>
         </button>
+
+        <button
+          type="button"
+          className="btn-secondary border-sky-400/25 text-sky-100 hover:border-sky-300/50 hover:text-white"
+          onClick={() => useMoyaStore.getState().setModalAyuda(true)}
+          title={es.tutorial.button}
+          aria-label={es.tutorial.button}
+        >
+          <CircleHelp size={15} />
+          <span>{es.tutorial.button}</span>
+        </button>
+
+        {biometriaEstado === 'cerrado' ? (
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => useMoyaStore.getState().setBiometriaEstado('expandido')}
+            title={es.monitor.show}
+            aria-label={`${es.monitor.show} · ${camaraPausada ? es.monitor.cameraPaused : es.monitor.cameraRunning}`}
+          >
+            {camaraPausada ? <CameraOff size={14} /> : <Camera size={14} />}
+            <span className="hidden xl:inline">{es.monitor.show}</span>
+          </button>
+        ) : null}
 
         {model ? (
           <button

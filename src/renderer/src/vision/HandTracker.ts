@@ -59,10 +59,17 @@ export interface HandTrackerStatus {
   scaling: boolean
 }
 
+export interface HandTrackerFrame {
+  hands: HandObservation[]
+  events: GestureEvent[]
+  timestamp: number
+}
+
 export interface HandTrackerOptions {
   video: HTMLVideoElement
   overlay?: HTMLCanvasElement | null
   onGestures?: (events: GestureEvent[]) => void
+  onFrame?: (frame: HandTrackerFrame) => void
   onStatus?: (status: HandTrackerStatus) => void
   engine?: GestureEngine
 }
@@ -129,6 +136,7 @@ export class HandTracker {
   private readonly overlay: HTMLCanvasElement | null
   private readonly engine: GestureEngine
   private onGestures?: (events: GestureEvent[]) => void
+  private onFrame?: (frame: HandTrackerFrame) => void
   private onStatus?: (status: HandTrackerStatus) => void
 
   private landmarker: HandLandmarker | null = null
@@ -139,6 +147,7 @@ export class HandTracker {
   private running = false
   private generation = 0
   private disposed = false
+  private skeletonVisible = true
   private status: HandTrackerStatus = { ...INITIAL_STATUS }
 
   constructor(options: HandTrackerOptions) {
@@ -146,6 +155,7 @@ export class HandTracker {
     this.overlay = options.overlay ?? null
     this.engine = options.engine ?? new GestureEngine()
     this.onGestures = options.onGestures
+    this.onFrame = options.onFrame
     this.onStatus = options.onStatus
   }
 
@@ -155,6 +165,12 @@ export class HandTracker {
 
   isRunning(): boolean {
     return this.running
+  }
+
+  setSkeletonVisible(visible: boolean): void {
+    if (this.skeletonVisible === visible) return
+    this.skeletonVisible = visible
+    if (!visible) this.clearOverlay()
   }
 
   async start(): Promise<void> {
@@ -290,6 +306,7 @@ export class HandTracker {
     // Se silencian los callbacks antes de detener para no notificar a un
     // componente React que ya se está desmontando.
     this.onGestures = undefined
+    this.onFrame = undefined
     this.onStatus = undefined
     this.stop()
     this.disposed = true
@@ -405,6 +422,12 @@ export class HandTracker {
       }
     }
 
+    try {
+      this.onFrame?.({ hands, events, timestamp })
+    } catch (error) {
+      console.error('[MOYA] Error actualizando la guía de práctica:', error)
+    }
+
     const engineStatus = this.engine.getStatus()
     this.updateStatus({
       handCount: hands.length,
@@ -428,6 +451,10 @@ export class HandTracker {
   private drawOverlay(landmarks: ReadonlyArray<ReadonlyArray<{ x: number; y: number }>>): void {
     const canvas = this.overlay
     if (!canvas) return
+    if (!this.skeletonVisible) {
+      this.clearOverlay()
+      return
+    }
     const width = this.video.videoWidth || 640
     const height = this.video.videoHeight || 480
     if (canvas.width !== width) canvas.width = width

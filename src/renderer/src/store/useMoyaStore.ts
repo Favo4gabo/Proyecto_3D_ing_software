@@ -52,7 +52,14 @@ export function createInitialMoyaState(): MoyaStoreState {
     online: true,
     connectivityCheckedAt: null,
     lastGesture: null,
-    cameraResetTick: 0
+    cameraResetTick: 0,
+    modalAyuda: false,
+    modoPractica: false,
+    pasoGesto: 'apuntar',
+    siluetaVisible: 'guia',
+    biometriaEstado: 'expandido',
+    camaraPausada: false,
+    modelSource: 'none'
   }
 }
 
@@ -196,5 +203,47 @@ export const useMoyaStore = create<MoyaStore>()((set, get) => ({
 
   requestCameraReset: () => {
     set((state) => ({ cameraResetTick: state.cameraResetTick + 1 }))
+  },
+
+  setModalAyuda: (modalAyuda) => {
+    if (get().modalAyuda === modalAyuda) return
+    set({ modalAyuda })
+  },
+
+  setModoPractica: (modoPractica) => {
+    if (get().modoPractica === modoPractica) return
+    set(
+      modoPractica
+        ? { modoPractica, modalAyuda: false, pasoGesto: 'apuntar', biometriaEstado: 'expandido' }
+        : { modoPractica }
+    )
+  },
+
+  setPasoGesto: (pasoGesto) => {
+    if (get().pasoGesto === pasoGesto) return
+    set({ pasoGesto })
+  },
+
+  setSiluetaVisible: (siluetaVisible) => {
+    if (get().siluetaVisible === siluetaVisible) return
+    set({ siluetaVisible })
+  },
+
+  setBiometriaEstado: (biometriaEstado) => {
+    if (get().biometriaEstado === biometriaEstado) return
+    set({ biometriaEstado })
+  },
+
+  setCamaraPausada: (camaraPausada) => {
+    if (get().camaraPausada === camaraPausada) return
+    set({ camaraPausada })
+  },
+
+  setModelSource: (modelSource) => {
+    if (get().modelSource === modelSource) return
+    set({
+      modelSource,
+      ...(modelSource === 'user' || modelSource === 'none' ? { modoPractica: false } : {})
+    })
   }
 }))

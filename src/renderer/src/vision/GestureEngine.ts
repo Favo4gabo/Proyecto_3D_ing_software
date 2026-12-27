@@ -7,6 +7,7 @@ import {
   type Vec2
 } from '../shared/types'
 import { Vec2OneEuroFilter, VEC2_ONE_EURO_CONFIG } from './OneEuroFilter'
+import { getHandFeatures } from './handFeatures'
 
 /* -------------------------------------------------------------------------- */
 /*  Entradas (landmarks normalizados de MediaPipe)                            */
@@ -65,32 +66,27 @@ export const DEFAULT_GESTURE_CONFIG: GestureEngineConfig = {
 }
 
 const LANDMARK_COUNT = 21
-const THUMB_TIP = 4
-const INDEX_TIP = 8
-const MIDDLE_MCP = 9
-const WRIST = 0
-const PALM_INDICES = [0, 5, 9, 13, 17] as const
-const FINGER_POINTS: ReadonlyArray<readonly [tip: number, pip: number]> = [
-  [8, 6],
-  [12, 10],
-  [16, 14],
-  [20, 18]
-]
-
-interface MetricPoint {
-  x: number
-  y: number
-}
 
 interface HandRuntime {
   pinchFilter: Vec2OneEuroFilter
   palmFilter: Vec2OneEuroFilter
+  pointFilter: Vec2OneEuroFilter
   pinchLatched: boolean
   grabLatched: boolean
   pinchActive: boolean
   grabActive: boolean
+  pinchSuppressedUntilRelease: boolean
+  pointActive: boolean
+  cutEdgeActive: boolean
+  pointSince: number | null
+  cutEdgeSince: number | null
+  openPalmSince: number | null
+  openPalmAnchor: Vec2 | null
+  resetEmitted: boolean
   lastPinchPos: Vec2
   lastGrabPos: Vec2
+  lastPointPos: Vec2
+  lastCutEdgePos: Vec2
   lastSeen: number
   swipeSamples: Array<{ t: number; x: number; y: number }>
 }
@@ -101,8 +97,12 @@ interface FrameFeatures {
   pinching: boolean
   grabbing: boolean
   openPalm: boolean
+  pointing: boolean
+  cutEdge: boolean
+  resetReady: boolean
   pinchPos: Vec2
   palmPos: Vec2
+  pointPos: Vec2
   swipe: { direction: SwipeDirection; position: Vec2 } | null
 }
 
@@ -119,10 +119,6 @@ function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value))
 }
 
-function dist(a: MetricPoint, b: MetricPoint): number {
-  return Math.hypot(a.x - b.x, a.y - b.y)
-}
-
 function makeEvent<T extends GestureType>(
   type: T,
   handId: string,
@@ -137,12 +133,23 @@ function createHandRuntime(): HandRuntime {
   return {
     pinchFilter: new Vec2OneEuroFilter(VEC2_ONE_EURO_CONFIG),
     palmFilter: new Vec2OneEuroFilter(VEC2_ONE_EURO_CONFIG),
+    pointFilter: new Vec2OneEuroFilter(VEC2_ONE_EURO_CONFIG),
     pinchLatched: false,
     grabLatched: false,
     pinchActive: false,
     grabActive: false,
+    pinchSuppressedUntilRelease: false,
+    pointActive: false,
+    cutEdgeActive: false,
+    pointSince: null,
+    cutEdgeSince: null,
+    openPalmSince: null,
+    openPalmAnchor: null,
+    resetEmitted: false,
     lastPinchPos: [0.5, 0.5],
     lastGrabPos: [0.5, 0.5],
+    lastPointPos: [0.5, 0.5],
+    lastCutEdgePos: [0.5, 0.5],
     lastSeen: 0,
     swipeSamples: []
   }
@@ -243,6 +250,7 @@ export class GestureEngine {
           )
           runtime.pinchActive = false
         }
+        if (runtime) runtime.pinchSuppressedUntilRelease = true
       }
 
       this.scale.active = true
@@ -299,6 +307,12 @@ export class GestureEngine {
         this.scale.active = false
         // Las pinzas que sigan activas deberán empezar de nuevo (sujetas a cooldown).
         for (const runtime of this.hands.values()) runtime.pinchActive = false
+        for (const frame of pinchingFrames) {
+          const runtime = this.hands.get(frame.handId)
+          if (runtime) runtime.pinchSuppressedUntilRelease = true
+        }
+        suppressPinchIds = new Set(pinchingFrames.map((frame) => frame.handId))
+        suppressAllSingle = true
       }
     }
 
@@ -306,8 +320,51 @@ export class GestureEngine {
     for (const frame of orderedFrames) {
       const runtime = this.hands.get(frame.handId)
       if (!runtime) continue
-      const suppressedPinch = suppressPinchIds?.has(frame.handId) ?? false
+      if (!frame.pinching) runtime.pinchSuppressedUntilRelease = false
+      const suppressedPinch =
+        (suppressPinchIds?.has(frame.handId) ?? false) || runtime.pinchSuppressedUntilRelease
       const allowSingle = !suppressAllSingle || !suppressedPinch
+
+      if (frame.pointing && runtime.pointSince !== null && now - runtime.pointSince >= this.config.eventCooldownMs) {
+        if (!runtime.pointActive && this.canEmit(`${frame.handId}:point_start`, now, this.config.eventCooldownMs)) {
+          runtime.pointActive = true
+          runtime.lastPointPos = [...frame.pointPos] as Vec2
+          events.push(makeEvent('point_start', frame.handId, now, frame.confidence, { position: [...frame.pointPos] as Vec2 }))
+        } else if (runtime.pointActive) {
+          const delta: Vec2 = [
+            frame.pointPos[0] - runtime.lastPointPos[0],
+            frame.pointPos[1] - runtime.lastPointPos[1]
+          ]
+          runtime.lastPointPos = [...frame.pointPos] as Vec2
+          events.push(makeEvent('point_move', frame.handId, now, frame.confidence, { position: [...frame.pointPos] as Vec2, delta }))
+        }
+      } else if (!frame.pointing && runtime.pointActive) {
+        runtime.pointActive = false
+        events.push(makeEvent('point_end', frame.handId, now, frame.confidence, { position: [...runtime.lastPointPos] as Vec2 }))
+      }
+
+      if (frame.cutEdge && runtime.cutEdgeSince !== null && now - runtime.cutEdgeSince >= this.config.eventCooldownMs) {
+        if (!runtime.cutEdgeActive && this.canEmit(`${frame.handId}:cut_edge_start`, now, this.config.eventCooldownMs)) {
+          runtime.cutEdgeActive = true
+          runtime.lastCutEdgePos = [...frame.palmPos] as Vec2
+          events.push(makeEvent('cut_edge_start', frame.handId, now, frame.confidence, { position: [...frame.palmPos] as Vec2 }))
+        } else if (runtime.cutEdgeActive) {
+          const delta: Vec2 = [
+            frame.palmPos[0] - runtime.lastCutEdgePos[0],
+            frame.palmPos[1] - runtime.lastCutEdgePos[1]
+          ]
+          runtime.lastCutEdgePos = [...frame.palmPos] as Vec2
+          events.push(makeEvent('cut_edge_move', frame.handId, now, frame.confidence, { position: [...frame.palmPos] as Vec2, delta }))
+        }
+      } else if (!frame.cutEdge && runtime.cutEdgeActive) {
+        runtime.cutEdgeActive = false
+        events.push(makeEvent('cut_edge_end', frame.handId, now, frame.confidence, { position: [...runtime.lastCutEdgePos] as Vec2 }))
+      }
+
+      if (frame.resetReady && !runtime.resetEmitted) {
+        runtime.resetEmitted = true
+        events.push(makeEvent('reset_hold', frame.handId, now, frame.confidence, { position: [...frame.palmPos] as Vec2 }))
+      }
 
       if (!suppressedPinch) {
         // ---- Pinza individual ----
@@ -411,6 +468,12 @@ export class GestureEngine {
           })
         )
       }
+      if (runtime.pointActive) {
+        events.push(makeEvent('point_end', handId, now, 0.5, { position: [...runtime.lastPointPos] as Vec2 }))
+      }
+      if (runtime.cutEdgeActive) {
+        events.push(makeEvent('cut_edge_end', handId, now, 0.5, { position: [...runtime.lastCutEdgePos] as Vec2 }))
+      }
       if (runtime.grabActive) {
         events.push(
           makeEvent('grab_end', handId, now, 0.5, {
@@ -435,63 +498,48 @@ export class GestureEngine {
     const runtime = this.getOrCreateRuntime(observation.handId)
     runtime.lastSeen = now
 
-    const aspect = this.config.aspect
-    const raw = observation.landmarks
-    const metric = (index: number): MetricPoint => ({
-      x: raw[index]!.x * aspect,
-      y: raw[index]!.y
-    })
+    const features = getHandFeatures(observation, this.config.aspect)
+    if (!features) return null
 
-    const wrist = metric(WRIST)
-    const middleMcp = metric(MIDDLE_MCP)
-    const handScale = dist(wrist, middleMcp)
-    if (!Number.isFinite(handScale) || handScale < 1e-4) return null
-
-    const thumbTip = metric(THUMB_TIP)
-    const indexTip = metric(INDEX_TIP)
-    const pinchDistance = dist(thumbTip, indexTip)
-    const pinchRatio = pinchDistance / handScale
-
-    // Histéresis de pinza (evita parpadeo en el umbral).
     runtime.pinchLatched = runtime.pinchLatched
-      ? pinchRatio <= this.config.pinchExit
-      : pinchRatio <= this.config.pinchEnter
-
-    // Conteo de dedos extendidos (comparando punta y PIP respecto a la muñeca).
-    let extendedCount = 0
-    for (const [tipIndex, pipIndex] of FINGER_POINTS) {
-      const tipDistance = dist(metric(tipIndex), wrist)
-      const pipDistance = dist(metric(pipIndex), wrist)
-      if (tipDistance > pipDistance * 1.1 + 0.002) extendedCount += 1
-    }
+      ? features.pinchRatio <= this.config.pinchExit
+      : features.pinchRatio <= this.config.pinchEnter
 
     runtime.grabLatched = runtime.grabLatched
-      ? extendedCount < this.config.grabExit
-      : extendedCount <= this.config.grabEnter
+      ? features.extendedCount < this.config.grabExit
+      : features.extendedCount <= this.config.grabEnter
 
     const pinching = runtime.pinchLatched
-    const grabbing = runtime.grabLatched && !pinching
-    const openPalm = extendedCount >= this.config.openPalmMin && !pinching
+    const pointing = features.indexPoint && !pinching
+    const cutEdge = features.cutEdge && !pinching
+    const grabbing = runtime.grabLatched && !pinching && !pointing && !cutEdge
+    const openPalm = features.openPalm && !pinching
 
-    // Coordenadas espejadas para coincidir con la UI.
-    const mirrorX = (x: number): number => 1 - x
+    if (pointing) runtime.pointSince ??= now
+    else runtime.pointSince = null
+    if (cutEdge) runtime.cutEdgeSince ??= now
+    else runtime.cutEdgeSince = null
 
-    const rawPinchPos: [number, number] = [
-      mirrorX((raw[THUMB_TIP]!.x + raw[INDEX_TIP]!.x) / 2),
-      (raw[THUMB_TIP]!.y + raw[INDEX_TIP]!.y) / 2
-    ]
-    let palmX = 0
-    let palmY = 0
-    for (const index of PALM_INDICES) {
-      palmX += raw[index]!.x
-      palmY += raw[index]!.y
+    const pinchPos = runtime.pinchFilter.filter(features.pinchPosition, now)
+    const palmPos = runtime.palmFilter.filter(features.palmPosition, now)
+    const pointPos = runtime.pointFilter.filter(features.indexPosition, now)
+
+    let resetReady = false
+    if (openPalm) {
+      const anchor = runtime.openPalmAnchor
+      const moved = anchor ? Math.hypot(palmPos[0] - anchor[0], palmPos[1] - anchor[1]) > 0.035 : false
+      if (runtime.openPalmSince === null || moved) {
+        runtime.openPalmSince = now
+        runtime.openPalmAnchor = [...palmPos] as Vec2
+        runtime.resetEmitted = false
+      } else if (now - runtime.openPalmSince >= 1400 && !runtime.resetEmitted) {
+        resetReady = true
+      }
+    } else {
+      runtime.openPalmSince = null
+      runtime.openPalmAnchor = null
+      runtime.resetEmitted = false
     }
-    palmX /= PALM_INDICES.length
-    palmY /= PALM_INDICES.length
-    const rawPalmPos: [number, number] = [mirrorX(palmX), palmY]
-
-    const pinchPos = runtime.pinchFilter.filter(rawPinchPos, now)
-    const palmPos = runtime.palmFilter.filter(rawPalmPos, now)
     // `lastPinchPos` / `lastGrabPos` solo se actualizan al emitir eventos
     // (inicio/movimiento); así el primer `delta` compara contra la posición
     // inicial real y no contra la muestra actual.
@@ -501,7 +549,7 @@ export class GestureEngine {
     if (openPalm) {
       // El swipe se mide sobre el centro de palma SIN filtrar: el filtro One Euro
       // amortigua la velocidad punta y retrasaría la detección del gesto rápido.
-      runtime.swipeSamples.push({ t: now, x: rawPalmPos[0], y: rawPalmPos[1] })
+      runtime.swipeSamples.push({ t: now, x: features.palmPosition[0], y: features.palmPosition[1] })
       const cutoff = now - this.config.swipeHistoryMs
       while (runtime.swipeSamples.length > 0 && runtime.swipeSamples[0]!.t < cutoff) {
         runtime.swipeSamples.shift()
@@ -519,8 +567,8 @@ export class GestureEngine {
         }
 
         if (reference) {
-          const dx = rawPalmPos[0] - reference.x
-          const dy = rawPalmPos[1] - reference.y
+          const dx = features.palmPosition[0] - reference.x
+          const dy = features.palmPosition[1] - reference.y
           const absX = Math.abs(dx)
           const absY = Math.abs(dy)
 
@@ -531,7 +579,7 @@ export class GestureEngine {
             } else {
               direction = dy > 0 ? 'down' : 'up'
             }
-            swing = { direction, position: [...rawPalmPos] as Vec2 }
+            swing = { direction, position: [...features.palmPosition] as Vec2 }
           }
         }
       }
@@ -545,8 +593,12 @@ export class GestureEngine {
       pinching,
       grabbing,
       openPalm,
+      pointing,
+      cutEdge,
+      resetReady,
       pinchPos,
       palmPos,
+      pointPos,
       swipe: swing
     }
   }
@@ -597,6 +649,8 @@ export class GestureEngine {
       if (!frames.has(handId)) continue
       if (runtime.pinchActive) active.push(`${handId}:pinch`)
       if (runtime.grabActive) active.push(`${handId}:grab`)
+      if (runtime.pointActive) active.push(`${handId}:point`)
+      if (runtime.cutEdgeActive) active.push(`${handId}:cut_edge`)
     }
     this.status = {
       handCount: frames.size,

@@ -8,8 +8,8 @@ Lee este archivo y las skills de `.open-code/skills/` antes de modificar código
 - **Sprint 1 (implementado):** núcleo local del visor 3D para Windows.
   Scaffold Electron + TypeScript + Three.js, carga de modelos locales, capas,
   despiece, transformaciones por pieza, corte libre Nivel 2A, seguimiento de
-  manos offline con MediaPipe, HUD biométrico, modo offline-first y empaquetado
-  NSIS/portable.
+  manos offline con MediaPipe, HUD biométrico, ayuda y práctica gestual opcional
+  con demo local, modo offline-first y empaquetado NSIS/portable.
 - **Sprint 2/3 (planificado, NO implementado):** voz offline (Vosk), NLU,
   síntesis de voz, agente IA con OpenRouter, capturas para consultas IA,
   Nivel 2B de corte (CSG real en Web Worker), auto-actualizador, firma de código.
@@ -49,14 +49,17 @@ src/renderer/
   index.html              CSP del renderer
   src/shared/types.ts     ÚNICA fuente de verdad de tipos y contratos
   src/store/useMoyaStore.ts  Estado global Zustand
+  src/practice/           PracticeEngine y pasos de tutorial
   src/engine/             SceneController, ModelLoader, LayerManager,
                           ExplodeManager, DualClipManager, clipMath,
                           transformMath, MemoryUtils
   src/vision/             HandTracker, GestureEngine, OneEuroFilter
-  src/components/         TopBar, Sidebar, paneles, BiometricMonitor, EmptyState
+  src/components/         TopBar, Sidebar, paneles, ayuda gestual, guía de
+                          práctica, BiometricMonitor, EmptyState
   src/i18n/es.ts          Todos los textos visibles en español
   src/styles/index.css    Tailwind + clases utilitarias propias
-public/                   Assets offline: mediapipe/, draco/, models/ (vacío)
+public/                   Assets offline: mediapipe/, draco/, models/demo-gestos.glb,
+                          tutorials/ (clips opcionales, fallback SVG)
 tests/                    Pruebas Vitest de lógica pura
 ```
 
@@ -124,7 +127,7 @@ Reglas de dependencia:
 ## Verificación antes de entregar
 
 1. `npm run typecheck`.
-2. `npm test` (49 pruebas en Sprint 1: OneEuroFilter, GestureEngine, clipMath,
+2. `npm test` (63 pruebas: OneEuroFilter, GestureEngine, pose/práctica, clipMath,
    transformMath, store, LayerManager/ExplodeManager/DualClipManager).
 3. `npm run build`.
 4. Si tocaste empaquetado/main/preload/protocolo: `npm run build:unpack` y, si es
