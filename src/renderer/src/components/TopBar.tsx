@@ -1,6 +1,7 @@
-import { Boxes, FolderOpen, Loader2, RotateCcw, Wifi, WifiOff, X } from 'lucide-react'
+import { FolderOpen, Loader2, RotateCcw, Wifi, WifiOff, X } from 'lucide-react'
 import { es } from '../i18n/es'
 import { useMoyaStore } from '../store/useMoyaStore'
+import { BrandLogo } from './BrandLogo'
 
 interface TopBarProps {
   onOpenModel: () => void
@@ -17,8 +18,8 @@ export function TopBar({ onOpenModel, onResetCamera, onCloseModel }: TopBarProps
     <header className="relative z-20 flex h-[62px] shrink-0 items-center justify-between gap-4 border-b border-slate-800/70 bg-[#070c16]/80 px-4 backdrop-blur-xl">
       {/* Marca */}
       <div className="flex min-w-0 items-center gap-3">
-        <div className="relative grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-sky-400 via-sky-500 to-indigo-600 text-white shadow-[0_10px_28px_-8px_rgba(56,189,248,0.9)]">
-          <Boxes size={21} strokeWidth={2.1} />
+        <div className="relative grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-violet-200/20 bg-gradient-to-br from-violet-400/15 via-slate-900 to-indigo-500/25 shadow-[0_10px_28px_-8px_rgba(167,139,250,0.55)]">
+          <BrandLogo className="h-9 w-9 object-contain" />
           <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#070c16] bg-emerald-400" />
         </div>
         <div className="min-w-0 leading-tight">

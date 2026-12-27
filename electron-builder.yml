@@ -13,6 +13,7 @@ npmRebuild: false
 compression: normal
 win:
   executableName: MOYA
+  icon: build/icon.ico
   target:
     - target: nsis
       arch:

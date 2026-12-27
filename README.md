@@ -83,8 +83,9 @@ archivos admite selección múltiple.
 | `npm run build:win` | Empaqueta ambos targets de Windows. |
 
 El paquete `asar` incluye solo `out/**` y `package.json` (el renderer ya lleva
-empaquetadas sus dependencias; no se incluye `node_modules`). En Sprint 1 se usa
-el icono por defecto de Electron y no hay firma de código.
+empaquetadas sus dependencias; no se incluye `node_modules`). MOYA usa el logo de
+marca en la interfaz, la ventana y los ejecutables de Windows. El instalador aún
+no está firmado digitalmente.
 
 ## Controles
 
@@ -194,7 +195,7 @@ activar Corte, despiece y probar el gizmo y los gestos.
 - **Sprint 3:** síntesis de voz opcional, ampliación de intenciones NLU,
   integración de voz+gestos.
 - **Post-MVP:** corte CSG real Nivel 2B en Web Worker (sustracción/
-  intersección/unión), firma de código, auto-actualizador, icono de marca.
+  intersección/unión), firma de código y auto-actualizador.
 
 ## Licencia
 

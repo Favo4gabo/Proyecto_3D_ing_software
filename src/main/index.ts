@@ -66,6 +66,12 @@ function getStaticRoot(): string {
   return resolve(app.getAppPath(), 'public')
 }
 
+function getWindowIconPath(): string {
+  return isDev
+    ? resolve(process.cwd(), 'public', 'brand', 'moya-logo.png')
+    : resolve(__dirname, '../renderer/brand/moya-logo.png')
+}
+
 async function handleMoyaProtocol(request: Request): Promise<Response> {
   try {
     const url = new URL(request.url)
@@ -136,7 +142,8 @@ function createWindow(): BrowserWindow {
     show: false,
     autoHideMenuBar: true,
     backgroundColor: '#060a12',
-    title: 'MOYA — Visor 3D',
+    title: 'MOYA \u2014 Visor 3D',
+    icon: getWindowIconPath(),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: true,

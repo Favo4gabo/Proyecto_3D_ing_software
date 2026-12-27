@@ -89,7 +89,8 @@ Main (ConnectivityMonitor, IPC, protocolo moya://) ⇄ Preload (window.moyaAPI)
   necesita `node_modules`.
 - `electron-builder.yml`: `files: out/**/*`, `package.json`,
   `!node_modules/**/*`; `asar: true`; salida `dist/`; targets NSIS y portable.
-  Icono por defecto de Electron en Sprint 1 (reservado `build/icon.ico`).
+  Icono de marca: `build/icon.ico` para artefactos Windows y
+  `public/brand/moya-logo.png` para ventana e interfaz offline.
 - Main incluye `moya://` + `ConnectivityMonitor` + IPC. `process.loadEnvFile`
   se usa en desarrollo con `.env` de la raíz; empaquetado leería `.env` en
   `userData` (previsto Sprint 2/3). No hay claves en Sprint 1.
