@@ -213,6 +213,7 @@ export class LayerManager {
       cloned.name = 'MOYA_FitB'
       cloned.userData = { moyaHalf: 'B' }
       fitGroupB.add(cloned)
+      halfRootB.add(fitGroupB)
       halfRootB.visible = false
       modelRoot.updateMatrixWorld(true)
 
@@ -322,6 +323,10 @@ export class LayerManager {
   setHalfVisibility(showHalfA: boolean, showHalfB: boolean): void {
     this.halfAEnabled = showHalfA
     this.halfBEnabled = showHalfB
+    // Las raíces también deben reflejar el estado: `halfRootB` nace oculta y,
+    // si no se activa aquí, oculta toda la Mitad B aunque sus mallas sean visibles.
+    if (this.halfRootA) this.halfRootA.visible = showHalfA
+    if (this.halfRootB) this.halfRootB.visible = showHalfB
     for (const record of this.records) this.refreshRecordVisibility(record)
   }
 

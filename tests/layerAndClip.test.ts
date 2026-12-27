@@ -63,6 +63,15 @@ describe('LayerManager', () => {
       expect(record.meshA.visible).toBe(true)
       expect(record.meshB.visible).toBe(false)
     }
+    // La Mitad B debe estar realmente enlazada al árbol de la escena, no solo referenciada.
+    const halfB = root.getObjectByName('MOYA_HalfB') as THREE.Group
+    expect(halfB.children).toHaveLength(1)
+    expect(halfB.getObjectByName('MOYA_FitB')).toBeTruthy()
+    let clonedMeshes = 0
+    root.traverse((object) => {
+      if ((object as THREE.Mesh).isMesh && object.userData.moyaHalf === 'B') clonedMeshes += 1
+    })
+    expect(clonedMeshes).toBe(layer.getParts().length)
     expect(layer.resolvePartId(layer.getParts()[0]!.meshB)).toBe(layer.getParts()[0]!.id)
   })
 
@@ -74,6 +83,14 @@ describe('LayerManager', () => {
     layer.setHalfVisibility(true, true)
     expect(record.meshA.visible).toBe(true)
     expect(record.meshB.visible).toBe(true)
+    const halfA = layer.root!.getObjectByName('MOYA_HalfA') as THREE.Group
+    const halfB = layer.root!.getObjectByName('MOYA_HalfB') as THREE.Group
+    expect(halfA.visible).toBe(true)
+    expect(halfB.visible).toBe(true)
+    layer.setHalfVisibility(false, true)
+    expect(halfA.visible).toBe(false)
+    expect(halfB.visible).toBe(true)
+    layer.setHalfVisibility(true, true)
 
     layer.setPartVisible(id, false)
     expect(record.meshA.visible).toBe(false)
@@ -210,6 +227,8 @@ describe('DualClipManager — Nivel 2A', () => {
 
     const halfA = root.getObjectByName('MOYA_HalfA') as THREE.Group
     const halfB = root.getObjectByName('MOYA_HalfB') as THREE.Group
+    expect(halfA.visible).toBe(true)
+    expect(halfB.visible).toBe(true)
     expect(halfA.position.x).toBeCloseTo(0.3)
     expect(halfB.position.x).toBeCloseTo(-0.3)
 
@@ -264,8 +283,12 @@ describe('DualClipManager — Nivel 2A', () => {
     expect(state.mode).toBe('2A')
 
     // Mitad A oculta, Mitad B visible (el corte está activo).
+    const halfA = root.getObjectByName('MOYA_HalfA') as THREE.Group
+    const halfB = root.getObjectByName('MOYA_HalfB') as THREE.Group
     expect(part.meshA.visible).toBe(false)
     expect(part.meshB.visible).toBe(true)
+    expect(halfA.visible).toBe(false)
+    expect(halfB.visible).toBe(true)
 
     clip.sync({
       ...DEFAULT_CLIP_STATE,
@@ -276,6 +299,8 @@ describe('DualClipManager — Nivel 2A', () => {
     })
     expect(part.meshA.visible).toBe(true)
     expect(part.meshB.visible).toBe(false)
+    expect(halfA.visible).toBe(true)
+    expect(halfB.visible).toBe(false)
 
     const sanitized = DualClipManager.sanitize({
       ...DEFAULT_CLIP_STATE,
