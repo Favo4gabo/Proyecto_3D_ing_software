@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { RefreshCw, Scissors } from 'lucide-react'
+import { Hand, RefreshCw, Scissors } from 'lucide-react'
 import { es } from '../../i18n/es'
 import type { Vec3 } from '../../shared/types'
 import { anglesFromNormal, normalFromAngles } from '../../engine/clipMath'
@@ -24,7 +24,9 @@ function activeAxis(normal: Vec3): 'x' | 'y' | 'z' | null {
 export function ClipPanel(): JSX.Element {
   const model = useMoyaStore((state) => state.model)
   const clip = useMoyaStore((state) => state.clip)
+  const gestureCutActive = useMoyaStore((state) => state.gestureCutActive)
   const setClip = useMoyaStore((state) => state.setClip)
+  const setGestureCutActive = useMoyaStore((state) => state.setGestureCutActive)
 
   const derived = anglesFromNormal(clip.normal)
   const [angles, setAngles] = useState(derived)
@@ -48,6 +50,13 @@ export function ClipPanel(): JSX.Element {
     const next = { ...angles, ...patch }
     setAngles(next)
     setClip({ normal: normalFromAngles(next.azimuthDeg, next.elevationDeg) })
+  }
+
+  const handleToggleGestureCut = (active: boolean): void => {
+    if (active && !clip.enabled) {
+      setClip({ enabled: true })
+    }
+    setGestureCutActive(active)
   }
 
   return (
@@ -85,6 +94,28 @@ export function ClipPanel(): JSX.Element {
           </div>
         </div>
         <p className="mt-3 text-[11px] leading-relaxed text-slate-500">{es.clip.description}</p>
+        {hasModel ? (
+          <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/60 px-2.5 py-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <Hand
+                size={13}
+                className={gestureCutActive ? 'shrink-0 text-sky-300' : 'shrink-0 text-slate-500'}
+              />
+              <div className="min-w-0">
+                <p className="truncate text-[11px] font-semibold text-slate-200">
+                  {es.clip.gestureCutTitle}
+                </p>
+                <p className="truncate text-[9px] text-slate-500">{es.clip.gestureCutHint}</p>
+              </div>
+            </div>
+            <Toggle
+              checked={gestureCutActive && clip.enabled}
+              onChange={handleToggleGestureCut}
+              label={es.clip.gestureCutTitle}
+              disabled={disabled}
+            />
+          </div>
+        ) : null}
         {!hasModel ? (
           <p className="mt-2.5 rounded-lg border border-amber-400/20 bg-amber-400/5 px-2.5 py-1.5 text-[11px] text-amber-200/80">
             {es.clip.noModel}

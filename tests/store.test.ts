@@ -192,6 +192,53 @@ describe('useMoyaStore', () => {
     expect(useMoyaStore.getState().model).toBe(snapshot.model)
   })
 
+  it('updateManyPartTransforms actualiza multiples piezas en lote e ignora ids inexistentes', () => {
+    const store = useMoyaStore.getState()
+    const transformA: TransformState = {
+      position: [2, 3, 4],
+      rotation: [0.1, 0.2, 0.3],
+      scale: [1.5, 1.5, 1.5]
+    }
+    const transformB: TransformState = {
+      position: [-1, 0.5, 2],
+      rotation: [0.4, 0.5, 0.6],
+      scale: [0.8, 0.9, 1.1]
+    }
+
+    // Sin modelo cargado ni entradas no debe lanzar ni mutar el estado.
+    const emptySnapshot = useMoyaStore.getState()
+    store.updateManyPartTransforms([{ id: 'part-a', transform: transformA }])
+    expect(useMoyaStore.getState()).toBe(emptySnapshot)
+
+    store.setModel(demoModel())
+    const loadedSnapshot = useMoyaStore.getState()
+    store.updateManyPartTransforms([])
+    expect(useMoyaStore.getState().model).toBe(loadedSnapshot.model)
+
+    store.updateManyPartTransforms([{ id: 'inexistente', transform: transformA }])
+    expect(useMoyaStore.getState().model).toBe(loadedSnapshot.model)
+
+    // Actualizacion en lote: una sola notificacion del store para multiples piezas.
+    let notifications = 0
+    const unsubscribe = useMoyaStore.subscribe(() => {
+      notifications += 1
+    })
+
+    store.updateManyPartTransforms([
+      { id: 'part-a', transform: transformA },
+      { id: 'inexistente', transform: transformB },
+      { id: 'part-b', transform: transformB }
+    ])
+    unsubscribe()
+
+    expect(notifications).toBe(1)
+    const after = useMoyaStore.getState().model!
+    expect(after.parts[0]!.transform).toEqual(transformA)
+    expect(after.parts[1]!.transform).toEqual(transformB)
+    // Verifica que las tuplas fueron clonadas y no comparten referencia externa.
+    expect(after.parts[0]!.transform.position).not.toBe(transformA.position)
+  })
+
   it('actualiza visibilidad, opacidad y color con validación', () => {
     const store = useMoyaStore.getState()
     store.setModel(demoModel())
@@ -265,6 +312,92 @@ describe('useMoyaStore', () => {
     store.requestCameraReset()
     store.requestCameraReset()
     expect(useMoyaStore.getState().cameraResetTick).toBe(before + 2)
+  })
+
+  it('requestReassemble ignora llamadas sin modelo y reinicia despiece e incrementa tick con modelo', () => {
+    const store = useMoyaStore.getState()
+    expect(useMoyaStore.getState().reassembleTick).toBe(0)
+
+    // Sin modelo cargado no incrementa reassembleTick ni notifica suscriptores.
+    const emptySnapshot = useMoyaStore.getState()
+    store.requestReassemble()
+    expect(useMoyaStore.getState()).toBe(emptySnapshot)
+    expect(useMoyaStore.getState().reassembleTick).toBe(0)
+
+    store.setModel(demoModel())
+    store.setExplodeFactor(1.4)
+    expect(useMoyaStore.getState().explodeFactor).toBeCloseTo(1.4)
+
+    let notifications = 0
+    const unsubscribe = useMoyaStore.subscribe(() => {
+      notifications += 1
+    })
+    store.requestReassemble()
+    unsubscribe()
+
+    expect(notifications).toBe(1)
+    expect(useMoyaStore.getState().explodeFactor).toBe(0)
+    expect(useMoyaStore.getState().reassembleTick).toBe(1)
+  })
+
+  it('setGesturesLocked y setGestureTarget alternan el estado y aplican retorno temprano', () => {
+    const store = useMoyaStore.getState()
+    expect(store.gesturesLocked).toBe(false)
+    expect(store.gestureTarget).toBe('part')
+
+    const initialSnapshot = useMoyaStore.getState()
+    store.setGesturesLocked(false)
+    expect(useMoyaStore.getState()).toBe(initialSnapshot)
+    store.setGestureTarget('part')
+    expect(useMoyaStore.getState()).toBe(initialSnapshot)
+
+    store.setGesturesLocked(true)
+    expect(useMoyaStore.getState().gesturesLocked).toBe(true)
+    const lockedSnapshot = useMoyaStore.getState()
+    store.setGesturesLocked(true)
+    expect(useMoyaStore.getState()).toBe(lockedSnapshot)
+
+    store.setGestureTarget('model')
+    expect(useMoyaStore.getState().gestureTarget).toBe('model')
+    const modelSnapshot = useMoyaStore.getState()
+    store.setGestureTarget('model')
+    expect(useMoyaStore.getState()).toBe(modelSnapshot)
+
+    store.setGesturesLocked(false)
+    store.setGestureTarget('part')
+    expect(useMoyaStore.getState().gesturesLocked).toBe(false)
+    expect(useMoyaStore.getState().gestureTarget).toBe('part')
+  })
+
+  it('setGestureCutActive y setPreferredDelegate actualizan estado y resetean corte gestual al cerrar o desactivar clip', () => {
+    const store = useMoyaStore.getState()
+    expect(store.gestureCutActive).toBe(false)
+    expect(store.preferredDelegate).toBe('GPU')
+
+    // Retorno temprano cuando el valor no cambia.
+    const initialSnapshot = useMoyaStore.getState()
+    store.setGestureCutActive(false)
+    expect(useMoyaStore.getState()).toBe(initialSnapshot)
+    store.setPreferredDelegate('GPU')
+    expect(useMoyaStore.getState()).toBe(initialSnapshot)
+
+    store.setPreferredDelegate('CPU')
+    expect(useMoyaStore.getState().preferredDelegate).toBe('CPU')
+
+    store.setModel(demoModel())
+    store.setClip({ enabled: true })
+    store.setGestureCutActive(true)
+    expect(useMoyaStore.getState().gestureCutActive).toBe(true)
+
+    // Al desactivar clip.enabled, gestureCutActive se desactiva automáticamente.
+    store.setClip({ enabled: false })
+    expect(useMoyaStore.getState().gestureCutActive).toBe(false)
+
+    // Al cerrar el modelo (setModel(null)), gestureCutActive también vuelve a false.
+    store.setClip({ enabled: true })
+    store.setGestureCutActive(true)
+    store.setModel(null)
+    expect(useMoyaStore.getState().gestureCutActive).toBe(false)
   })
 
   it('createInitialMoyaState devuelve un estado nuevo e independiente', () => {

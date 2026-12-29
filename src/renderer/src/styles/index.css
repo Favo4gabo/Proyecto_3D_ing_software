@@ -40,7 +40,7 @@
 
 @layer components {
   .glass-panel {
-    @apply rounded-2xl border border-slate-700/60 bg-[#0a111e]/85 shadow-[0_18px_50px_-20px_rgba(0,0,0,0.85)] backdrop-blur-xl;
+    @apply rounded-2xl border border-slate-700/60 bg-[#0a111e]/95 shadow-[0_18px_50px_-20px_rgba(0,0,0,0.85)];
   }
 
   .btn {
@@ -48,7 +48,7 @@
   }
 
   .btn-primary {
-    @apply btn bg-gradient-to-r from-sky-500 to-indigo-500 text-white shadow-[0_10px_30px_-10px_rgba(56,189,248,0.8)] hover:from-sky-400 hover:to-indigo-400 active:scale-[0.98];
+    @apply btn border border-sky-400/25 bg-gradient-to-r from-sky-600 via-sky-600 to-indigo-600 text-white shadow-[0_10px_24px_-10px_rgba(14,165,233,0.55)] hover:from-sky-500 hover:to-indigo-500 active:scale-[0.98];
   }
 
   .btn-secondary {

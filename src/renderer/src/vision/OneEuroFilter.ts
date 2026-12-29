@@ -120,8 +120,9 @@ export class Vec2OneEuroFilter {
   private readonly fy: OneEuroFilter
 
   constructor(config: Partial<OneEuroConfig> = {}) {
-    this.fx = new OneEuroFilter(config)
-    this.fy = new OneEuroFilter({ ...config, minCutoff: config.minCutoff ?? VEC2_ONE_EURO_CONFIG.minCutoff })
+    const resolved: Partial<OneEuroConfig> = { ...VEC2_ONE_EURO_CONFIG, ...config }
+    this.fx = new OneEuroFilter(resolved)
+    this.fy = new OneEuroFilter(resolved)
   }
 
   filter(value: [number, number], timestampMs: number): [number, number] {

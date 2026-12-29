@@ -1,4 +1,4 @@
-import { Expand, Maximize, MousePointer2, Move, Palette, RotateCw } from 'lucide-react'
+import { Expand, Maximize, MousePointer2, Move, Palette, RotateCw, Undo2 } from 'lucide-react'
 import { es } from '../../i18n/es'
 import type { GestureAxis, PartMeta, TransformMode, TransformState, Vec3 } from '../../shared/types'
 import { EXPLODE_MAX_FACTOR } from '../../engine/ExplodeManager'
@@ -42,6 +42,7 @@ export function TransformPanel(): JSX.Element {
   const transformMode = useMoyaStore((state) => state.transformMode)
   const gestureAxis = useMoyaStore((state) => state.gestureAxis)
   const setExplodeFactor = useMoyaStore((state) => state.setExplodeFactor)
+  const requestReassemble = useMoyaStore((state) => state.requestReassemble)
   const setTransformMode = useMoyaStore((state) => state.setTransformMode)
   const setGestureAxis = useMoyaStore((state) => state.setGestureAxis)
   const updatePartTransform = useMoyaStore((state) => state.updatePartTransform)
@@ -122,6 +123,17 @@ export function TransformPanel(): JSX.Element {
             )
           })}
         </div>
+
+        <button
+          type="button"
+          disabled={!hasModel}
+          onClick={requestReassemble}
+          title={es.actions.reassembleTitle}
+          className="btn-secondary mt-2 w-full py-1.5 text-[11px]"
+        >
+          <Undo2 size={13} />
+          <span>{es.actions.reassemble}</span>
+        </button>
       </section>
 
       {selectedPart ? (

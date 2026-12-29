@@ -14,13 +14,15 @@ function collectMaterialTextures(material: THREE.Material, textures: Set<THREE.T
   for (const value of Object.values(material)) {
     if (isTexture(value)) {
       textures.add(value)
-    } else if (value && typeof value === 'object') {
-      // ShaderMaterial: las texturas viven dentro de `uniforms`.
-      const uniforms = (value as { uniforms?: Record<string, { value?: unknown }> }).uniforms
-      if (uniforms) {
-        for (const uniform of Object.values(uniforms)) {
-          if (isTexture(uniform?.value)) textures.add(uniform.value)
-        }
+    }
+  }
+
+  // ShaderMaterial: las texturas viven dentro de `uniforms`.
+  const uniforms = (material as { uniforms?: Record<string, { value?: unknown }> }).uniforms
+  if (uniforms) {
+    for (const uniform of Object.values(uniforms)) {
+      if (isTexture(uniform?.value)) {
+        textures.add(uniform.value)
       }
     }
   }

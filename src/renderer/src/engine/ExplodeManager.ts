@@ -8,10 +8,33 @@ export const EXPLODE_MAX_FACTOR = 2
 const EXPLODE_BASE_DISTANCE = 1.35
 
 /**
+ * Vector unitario determinista (esfera de Fibonacci) para separar piezas
+ * concéntricas o con el mismo centro geométrico sin solapar direcciones.
+ */
+function deterministicFallbackDirection(index: number, total: number): THREE.Vector3 {
+  if (total <= 1) {
+    return new THREE.Vector3(0, 1, 0)
+  }
+
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5))
+  const y = 1 - ((index + 0.5) / total) * 2
+  const radius = Math.sqrt(Math.max(0, 1 - y * y))
+  const theta = goldenAngle * index
+  const direction = new THREE.Vector3(Math.cos(theta) * radius, y, Math.sin(theta) * radius)
+
+  if (direction.lengthSq() < 1e-8) {
+    return new THREE.Vector3(0, 1, 0)
+  }
+
+  return direction.normalize()
+}
+
+/**
  * Vista de despiece (explosión) y coordinación de transformaciones manuales.
  *
- * Cada pieza recibe un vector de desplazamiento local radial respecto al centro
- * del modelo. El desplazamiento se aplica en espejo a Mitad A y Mitad B.
+ * Cada pieza recibe un vector de desplazamiento local radial desde el centro
+ * del modelo hacia su centro geométrico real (caja envolvente). Si varias
+ * piezas son concéntricas, se distribuyen en direcciones unitarias deterministas.
  */
 export class ExplodeManager {
   private factor = 0
@@ -22,7 +45,9 @@ export class ExplodeManager {
   rebuild(): void {
     this.factor = 0
     const root = this.layer.root
-    if (!root) return
+    if (!root) {
+      return
+    }
 
     root.updateMatrixWorld(true)
     const box = new THREE.Box3().setFromObject(root)
@@ -31,14 +56,27 @@ export class ExplodeManager {
       return
     }
 
+    const parts = this.layer.getParts()
+    const totalParts = parts.length
     const center = box.getCenter(new THREE.Vector3())
-    const worldPosition = new THREE.Vector3()
+    const partBox = new THREE.Box3()
+    const partCenter = new THREE.Vector3()
 
-    for (const record of this.layer.getParts()) {
-      record.meshA.getWorldPosition(worldPosition)
-      const direction = worldPosition.clone().sub(center)
-      if (direction.lengthSq() < 1e-8) direction.set(0, 1, 0)
-      direction.normalize()
+    for (let index = 0; index < totalParts; index += 1) {
+      const record = parts[index]!
+      partBox.setFromObject(record.meshA)
+      if (partBox.isEmpty()) {
+        record.meshA.getWorldPosition(partCenter)
+      } else {
+        partBox.getCenter(partCenter)
+      }
+
+      const direction = partCenter.clone().sub(center)
+      if (direction.lengthSq() < 1e-4) {
+        direction.copy(deterministicFallbackDirection(index, totalParts))
+      } else {
+        direction.normalize()
+      }
 
       const worldOffset = direction.multiplyScalar(EXPLODE_BASE_DISTANCE)
       const parent = record.meshA.parent ?? root

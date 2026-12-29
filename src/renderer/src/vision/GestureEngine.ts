@@ -6,11 +6,21 @@ import {
   type SwipeDirection,
   type Vec2
 } from '../shared/types'
-import { Vec2OneEuroFilter, VEC2_ONE_EURO_CONFIG } from './OneEuroFilter'
+import { OneEuroFilter, Vec2OneEuroFilter, VEC2_ONE_EURO_CONFIG } from './OneEuroFilter'
 
 /* -------------------------------------------------------------------------- */
 /*  Entradas (landmarks normalizados de MediaPipe)                            */
 /* -------------------------------------------------------------------------- */
+
+export type HandPointerMode = 'idle' | 'grab' | 'peace' | 'blade'
+
+export interface HandPointerSummary {
+  handId: string
+  handedness: 'Left' | 'Right' | 'Unknown'
+  position: Vec2
+  mode: HandPointerMode
+  angleRad?: number
+}
 
 export interface LandmarkPoint {
   x: number
@@ -39,6 +49,8 @@ export interface GestureEngineConfig {
   grabExit: number
   /** Dedos extendidos mínimos para palma abierta. */
   openPalmMin: number
+  /** Escala mínima de mano (muñeca → MCP medio) para ignorar manos lejanas del público. */
+  minHandScale: number
   /** Relación de aspecto del frame de cámara (ancho / alto) para distancias métricas. */
   aspect: number
   eventCooldownMs: number
@@ -47,6 +59,8 @@ export interface GestureEngineConfig {
   swipeThresholdY: number
   swipeMinSpanMs: number
   swipeHistoryMs: number
+  peaceHoldMs: number
+  peaceCooldownMs: number
 }
 
 export const DEFAULT_GESTURE_CONFIG: GestureEngineConfig = {
@@ -55,13 +69,16 @@ export const DEFAULT_GESTURE_CONFIG: GestureEngineConfig = {
   grabEnter: 1,
   grabExit: 3,
   openPalmMin: 4,
+  minHandScale: 0.06,
   aspect: 640 / 480,
   eventCooldownMs: GESTURE_TIMING.eventCooldownMs,
   swipeCooldownMs: GESTURE_TIMING.swipeCooldownMs,
-  swipeThresholdX: 0.17,
-  swipeThresholdY: 0.15,
+  swipeThresholdX: 0.28,
+  swipeThresholdY: 0.20,
   swipeMinSpanMs: 70,
-  swipeHistoryMs: 260
+  swipeHistoryMs: 260,
+  peaceHoldMs: GESTURE_TIMING.peaceHoldMs,
+  peaceCooldownMs: GESTURE_TIMING.peaceCooldownMs
 }
 
 const LANDMARK_COUNT = 21
@@ -85,24 +102,35 @@ interface MetricPoint {
 interface HandRuntime {
   pinchFilter: Vec2OneEuroFilter
   palmFilter: Vec2OneEuroFilter
+  indexFilter: Vec2OneEuroFilter
+  angleFilter: OneEuroFilter
+  unwrappedAngle: number | null
   pinchLatched: boolean
   grabLatched: boolean
   pinchActive: boolean
   grabActive: boolean
+  bladeActive: boolean
+  peaceSince: number | null
+  peaceFired: boolean
   lastPinchPos: Vec2
   lastGrabPos: Vec2
+  lastBladePos: Vec2
   lastSeen: number
   swipeSamples: Array<{ t: number; x: number; y: number }>
 }
 
 interface FrameFeatures {
   handId: string
+  handedness: 'Left' | 'Right' | 'Unknown'
   confidence: number
   pinching: boolean
   grabbing: boolean
+  peacePose: boolean
   openPalm: boolean
   pinchPos: Vec2
   palmPos: Vec2
+  indexPos: Vec2
+  bladeAngleRad: number | null
   swipe: { direction: SwipeDirection; position: Vec2 } | null
 }
 
@@ -137,15 +165,43 @@ function createHandRuntime(): HandRuntime {
   return {
     pinchFilter: new Vec2OneEuroFilter(VEC2_ONE_EURO_CONFIG),
     palmFilter: new Vec2OneEuroFilter(VEC2_ONE_EURO_CONFIG),
+    indexFilter: new Vec2OneEuroFilter(VEC2_ONE_EURO_CONFIG),
+    angleFilter: new OneEuroFilter({ minCutoff: 1.8, beta: 0.08, dCutoff: 1.0, freq: 60 }),
+    unwrappedAngle: null,
     pinchLatched: false,
     grabLatched: false,
     pinchActive: false,
     grabActive: false,
+    bladeActive: false,
+    peaceSince: null,
+    peaceFired: false,
     lastPinchPos: [0.5, 0.5],
     lastGrabPos: [0.5, 0.5],
+    lastBladePos: [0.5, 0.5],
     lastSeen: 0,
     swipeSamples: []
   }
+}
+
+function unwrapAngle(previous: number | null, current: number): number {
+  if (previous === null) {
+    return current
+  }
+  let diff = current - previous
+  while (diff > Math.PI) {
+    diff -= Math.PI * 2
+  }
+  while (diff < -Math.PI) {
+    diff += Math.PI * 2
+  }
+  return previous + diff
+}
+
+function resolveHandedness(raw: string | null | undefined): 'Left' | 'Right' | 'Unknown' {
+  if (raw === 'Left' || raw === 'Right') {
+    return raw
+  }
+  return 'Unknown'
 }
 
 /**
@@ -177,6 +233,7 @@ export class GestureEngine {
     lastConfidence: 0
   }
   private status: GestureStatus = { handCount: 0, activeGestures: [], scaling: false }
+  private pointerSummaries: HandPointerSummary[] = []
 
   constructor(config: Partial<GestureEngineConfig> = {}) {
     this.config = { ...DEFAULT_GESTURE_CONFIG, ...config }
@@ -189,6 +246,7 @@ export class GestureEngine {
     this.scale.previousDistance = 0
     this.scale.lastCenter = [0.5, 0.5]
     this.status = { handCount: 0, activeGestures: [], scaling: false }
+    this.pointerSummaries = []
   }
 
   getStatus(): GestureStatus {
@@ -197,6 +255,13 @@ export class GestureEngine {
       activeGestures: [...this.status.activeGestures],
       scaling: this.status.scaling
     }
+  }
+
+  getHandPointerSummaries(): HandPointerSummary[] {
+    return this.pointerSummaries.map((item) => ({
+      ...item,
+      position: [item.position[0], item.position[1]] as Vec2
+    }))
   }
 
   /** Procesa un frame completo. `timestamp` en milisegundos (performance.now()). */
@@ -345,59 +410,106 @@ export class GestureEngine {
         }
       }
 
-      // ---- Puño (si no está en pinza ni en escala) ----
-      if (!this.scale.active) {
-        if (frame.grabbing) {
-          if (!runtime.grabActive) {
-            if (this.canEmit(`${frame.handId}:grab_start`, now, this.config.eventCooldownMs)) {
-              runtime.grabActive = true
-              runtime.lastGrabPos = [...frame.palmPos] as Vec2
-              events.push(
-                makeEvent('grab_start', frame.handId, now, frame.confidence, {
-                  position: [...frame.palmPos] as Vec2
-                })
-              )
-            }
-          } else {
-            const delta: Vec2 = [
-              frame.palmPos[0] - runtime.lastGrabPos[0],
-              frame.palmPos[1] - runtime.lastGrabPos[1]
-            ]
+      // ---- Puño (agarre universal independiente por mano, prioridad absoluta) ----
+      if (frame.grabbing) {
+        if (!runtime.grabActive) {
+          if (this.canEmit(`${frame.handId}:grab_start`, now, this.config.eventCooldownMs)) {
+            runtime.grabActive = true
             runtime.lastGrabPos = [...frame.palmPos] as Vec2
             events.push(
-              makeEvent('grab_move', frame.handId, now, frame.confidence, {
-                position: [...frame.palmPos] as Vec2,
-                delta
+              makeEvent('grab_start', frame.handId, now, frame.confidence, {
+                position: [...frame.palmPos] as Vec2
               })
             )
           }
-        } else if (runtime.grabActive) {
-          runtime.grabActive = false
+        } else {
+          const delta: Vec2 = [
+            frame.palmPos[0] - runtime.lastGrabPos[0],
+            frame.palmPos[1] - runtime.lastGrabPos[1]
+          ]
+          runtime.lastGrabPos = [...frame.palmPos] as Vec2
           events.push(
-            makeEvent('grab_end', frame.handId, now, frame.confidence, {
+            makeEvent('grab_move', frame.handId, now, frame.confidence, {
+              position: [...frame.palmPos] as Vec2,
+              delta
+            })
+          )
+        }
+      } else if (runtime.grabActive) {
+        runtime.grabActive = false
+        events.push(
+          makeEvent('grab_end', frame.handId, now, frame.confidence, {
+            position: [...frame.palmPos] as Vec2
+          })
+        )
+      }
+
+      // ---- Señal de paz sostenida (activar / desactivar corte gestual) ----
+      if (frame.peacePose && !runtime.grabActive && !runtime.pinchActive) {
+        if (runtime.peaceSince === null) {
+          runtime.peaceSince = now
+        } else if (
+          !runtime.peaceFired &&
+          now - runtime.peaceSince >= this.config.peaceHoldMs &&
+          this.canEmit('global:peace_hold', now, this.config.peaceCooldownMs)
+        ) {
+          runtime.peaceFired = true
+          events.push(
+            makeEvent('peace_hold', frame.handId, now, frame.confidence, {
               position: [...frame.palmPos] as Vec2
             })
           )
         }
+      } else {
+        runtime.peaceSince = null
+        runtime.peaceFired = false
+      }
 
-        // ---- Swipe con palma abierta ----
-        if (
-          allowSingle &&
-          frame.swipe !== null &&
-          !runtime.pinchActive &&
-          !runtime.grabActive &&
-          this.canEmit(`${frame.handId}:swipe`, now, this.config.swipeCooldownMs)
-        ) {
-          const direction = frame.swipe.direction
-          const type = (`swipe_${direction}` as 'swipe_left' | 'swipe_right' | 'swipe_up' | 'swipe_down')
-          events.push(
-            makeEvent(type, frame.handId, now, frame.confidence, {
-              position: [...frame.swipe.position] as Vec2,
-              direction
-            })
-          )
-          runtime.swipeSamples = []
-        }
+      // ---- Orientación de palma abierta (cuchilla de corte gestual) ----
+      if (
+        frame.openPalm &&
+        frame.bladeAngleRad !== null &&
+        !runtime.grabActive &&
+        !runtime.pinchActive
+      ) {
+        const delta: Vec2 = runtime.bladeActive
+          ? [
+              frame.palmPos[0] - runtime.lastBladePos[0],
+              frame.palmPos[1] - runtime.lastBladePos[1]
+            ]
+          : [0, 0]
+        runtime.bladeActive = true
+        runtime.lastBladePos = [...frame.palmPos] as Vec2
+        events.push(
+          makeEvent('blade_move', frame.handId, now, frame.confidence, {
+            position: [...frame.palmPos] as Vec2,
+            delta,
+            angleRad: frame.bladeAngleRad
+          })
+        )
+      } else {
+        runtime.bladeActive = false
+      }
+
+      // ---- Swipe con palma abierta ----
+      if (
+        !this.scale.active &&
+        allowSingle &&
+        frame.swipe !== null &&
+        !runtime.pinchActive &&
+        !runtime.grabActive &&
+        this.canEmit(`${frame.handId}:swipe`, now, this.config.swipeCooldownMs)
+      ) {
+        const direction = frame.swipe.direction
+        const type =
+          `swipe_${direction}` as 'swipe_left' | 'swipe_right' | 'swipe_up' | 'swipe_down'
+        events.push(
+          makeEvent(type, frame.handId, now, frame.confidence, {
+            position: [...frame.swipe.position] as Vec2,
+            direction
+          })
+        )
+        runtime.swipeSamples = []
       }
     }
 
@@ -422,7 +534,7 @@ export class GestureEngine {
     }
 
     this.pruneCooldowns(now)
-    this.updateStatus(frames)
+    this.updateStatus(frames, orderedFrames)
 
     return events
   }
@@ -432,9 +544,6 @@ export class GestureEngine {
   /* ---------------------------------------------------------------------- */
 
   private computeFeatures(observation: HandObservation, now: number): FrameFeatures | null {
-    const runtime = this.getOrCreateRuntime(observation.handId)
-    runtime.lastSeen = now
-
     const aspect = this.config.aspect
     const raw = observation.landmarks
     const metric = (index: number): MetricPoint => ({
@@ -445,33 +554,58 @@ export class GestureEngine {
     const wrist = metric(WRIST)
     const middleMcp = metric(MIDDLE_MCP)
     const handScale = dist(wrist, middleMcp)
-    if (!Number.isFinite(handScale) || handScale < 1e-4) return null
+    const minScale = Math.max(1e-4, this.config.minHandScale)
+    if (!Number.isFinite(handScale) || handScale < minScale) {
+      return null
+    }
+
+    const runtime = this.getOrCreateRuntime(observation.handId)
+    runtime.lastSeen = now
+
+    // Conteo de dedos extendidos (comparando punta y PIP respecto a la muñeca).
+    const fingerExtended: boolean[] = []
+    let extendedCount = 0
+    for (const [tipIndex, pipIndex] of FINGER_POINTS) {
+      const tipDistance = dist(metric(tipIndex), wrist)
+      const pipDistance = dist(metric(pipIndex), wrist)
+      const extended = tipDistance > pipDistance * 1.1 + 0.002
+      fingerExtended.push(extended)
+      if (extended) {
+        extendedCount += 1
+      }
+    }
+
+    const indexExtended = fingerExtended[0] === true
+    const middleExtended = fingerExtended[1] === true
+    const ringExtended = fingerExtended[2] === true
+    const pinkyExtended = fingerExtended[3] === true
+
+    // Puño tiene prioridad absoluta sobre la pinza.
+    runtime.grabLatched = runtime.grabLatched
+      ? extendedCount < this.config.grabExit
+      : extendedCount <= this.config.grabEnter
+
+    const grabbing = runtime.grabLatched
+    const peacePose =
+      !grabbing && indexExtended && middleExtended && !ringExtended && !pinkyExtended
 
     const thumbTip = metric(THUMB_TIP)
     const indexTip = metric(INDEX_TIP)
     const pinchDistance = dist(thumbTip, indexTip)
     const pinchRatio = pinchDistance / handScale
+    const nonPinchExtended =
+      (middleExtended ? 1 : 0) + (ringExtended ? 1 : 0) + (pinkyExtended ? 1 : 0)
 
-    // Histéresis de pinza (evita parpadeo en el umbral).
-    runtime.pinchLatched = runtime.pinchLatched
-      ? pinchRatio <= this.config.pinchExit
-      : pinchRatio <= this.config.pinchEnter
-
-    // Conteo de dedos extendidos (comparando punta y PIP respecto a la muñeca).
-    let extendedCount = 0
-    for (const [tipIndex, pipIndex] of FINGER_POINTS) {
-      const tipDistance = dist(metric(tipIndex), wrist)
-      const pipDistance = dist(metric(pipIndex), wrist)
-      if (tipDistance > pipDistance * 1.1 + 0.002) extendedCount += 1
+    if (grabbing || nonPinchExtended < 2) {
+      runtime.pinchLatched = false
+    } else {
+      runtime.pinchLatched = runtime.pinchLatched
+        ? pinchRatio <= this.config.pinchExit
+        : pinchRatio <= this.config.pinchEnter
     }
 
-    runtime.grabLatched = runtime.grabLatched
-      ? extendedCount < this.config.grabExit
-      : extendedCount <= this.config.grabEnter
-
-    const pinching = runtime.pinchLatched
-    const grabbing = runtime.grabLatched && !pinching
-    const openPalm = extendedCount >= this.config.openPalmMin && !pinching
+    const pinching = runtime.pinchLatched && !grabbing
+    const openPalm = extendedCount >= this.config.openPalmMin && !grabbing && !pinching && !peacePose
 
     // Coordenadas espejadas para coincidir con la UI.
     const mirrorX = (x: number): number => 1 - x
@@ -489,9 +623,26 @@ export class GestureEngine {
     palmX /= PALM_INDICES.length
     palmY /= PALM_INDICES.length
     const rawPalmPos: [number, number] = [mirrorX(palmX), palmY]
+    const rawIndexPos: [number, number] = [mirrorX(raw[INDEX_TIP]!.x), raw[INDEX_TIP]!.y]
 
     const pinchPos = runtime.pinchFilter.filter(rawPinchPos, now)
     const palmPos = runtime.palmFilter.filter(rawPalmPos, now)
+    const indexPos = runtime.indexFilter.filter(rawIndexPos, now)
+
+    let bladeAngleRad: number | null = null
+    if (openPalm) {
+      // Vector espejado desde la muñeca (0) hacia el MCP medio (9).
+      const vx = raw[WRIST]!.x - raw[MIDDLE_MCP]!.x
+      const vy = raw[MIDDLE_MCP]!.y - raw[WRIST]!.y
+      if (Math.hypot(vx, vy) > 1e-4) {
+        const rawAngle = Math.atan2(vy, vx)
+        const unwrapped = unwrapAngle(runtime.unwrappedAngle, rawAngle)
+        runtime.unwrappedAngle = unwrapped
+        bladeAngleRad = runtime.angleFilter.filter(unwrapped, now)
+      }
+    } else {
+      runtime.unwrappedAngle = null
+    }
     // `lastPinchPos` / `lastGrabPos` solo se actualizan al emitir eventos
     // (inicio/movimiento); así el primer `delta` compara contra la posición
     // inicial real y no contra la muestra actual.
@@ -541,12 +692,16 @@ export class GestureEngine {
 
     return {
       handId: observation.handId,
+      handedness: resolveHandedness(observation.handedness),
       confidence: clamp01(observation.confidence ?? 0.5),
       pinching,
       grabbing,
+      peacePose,
       openPalm,
       pinchPos,
       palmPos,
+      indexPos,
+      bladeAngleRad,
       swipe: swing
     }
   }
@@ -590,18 +745,60 @@ export class GestureEngine {
     return [a, b].sort((left, right) => left.localeCompare(right)).join('+')
   }
 
-  private updateStatus(frames: Map<string, FrameFeatures>): void {
+  private updateStatus(frames: Map<string, FrameFeatures>, orderedFrames: FrameFeatures[]): void {
     const active: string[] = []
-    if (this.scale.active) active.push('two_hand_scale')
+    if (this.scale.active) {
+      active.push('two_hand_scale')
+    }
     for (const [handId, runtime] of this.hands) {
-      if (!frames.has(handId)) continue
-      if (runtime.pinchActive) active.push(`${handId}:pinch`)
-      if (runtime.grabActive) active.push(`${handId}:grab`)
+      if (!frames.has(handId)) {
+        continue
+      }
+      if (runtime.pinchActive) {
+        active.push(`${handId}:pinch`)
+      }
+      if (runtime.grabActive) {
+        active.push(`${handId}:grab`)
+      }
     }
     this.status = {
       handCount: frames.size,
       activeGestures: active,
       scaling: this.scale.active
     }
+
+    this.pointerSummaries = orderedFrames.map((frame): HandPointerSummary => {
+      if (frame.grabbing) {
+        return {
+          handId: frame.handId,
+          handedness: frame.handedness,
+          position: [clamp01(frame.palmPos[0]), clamp01(frame.palmPos[1])],
+          mode: 'grab'
+        }
+      }
+      if (frame.peacePose) {
+        return {
+          handId: frame.handId,
+          handedness: frame.handedness,
+          position: [clamp01(frame.palmPos[0]), clamp01(frame.palmPos[1])],
+          mode: 'peace'
+        }
+      }
+      if (frame.openPalm && frame.bladeAngleRad !== null) {
+        return {
+          handId: frame.handId,
+          handedness: frame.handedness,
+          position: [clamp01(frame.indexPos[0]), clamp01(frame.indexPos[1])],
+          mode: 'blade',
+          angleRad: frame.bladeAngleRad
+        }
+      }
+      return {
+        handId: frame.handId,
+        handedness: frame.handedness,
+        position: [clamp01(frame.indexPos[0]), clamp01(frame.indexPos[1])],
+        mode: 'idle'
+      }
+    })
   }
 }

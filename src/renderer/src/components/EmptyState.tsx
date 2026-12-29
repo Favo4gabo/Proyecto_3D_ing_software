@@ -9,7 +9,7 @@ interface EmptyStateProps {
 export function EmptyState({ onOpenModel, disabled = false }: EmptyStateProps): JSX.Element {
   return (
     <div className="pointer-events-auto flex w-full justify-center">
-      <div className="animate-fade-up w-full max-w-[500px] rounded-3xl border border-sky-400/15 bg-[#08101d]/80 p-7 text-center shadow-[0_40px_120px_-40px_rgba(14,165,233,0.35)] backdrop-blur-2xl">
+      <div className="animate-fade-up w-full max-w-[500px] rounded-3xl border border-sky-400/15 bg-[#08101d]/95 p-7 text-center shadow-[0_40px_120px_-40px_rgba(14,165,233,0.35)]">
         <div className="mx-auto mb-5 grid h-16 w-16 place-items-center rounded-2xl border border-sky-400/25 bg-gradient-to-br from-sky-500/20 via-sky-500/5 to-indigo-500/20 text-sky-300 shadow-[0_0_45px_-12px_rgba(56,189,248,0.9)]">
           <Box size={30} strokeWidth={1.7} />
         </div>

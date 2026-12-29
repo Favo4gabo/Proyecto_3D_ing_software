@@ -38,7 +38,7 @@ describe('GestureEngine — pinza', () => {
     expect(Math.abs(moveEvent.payload.delta[1])).toBeLessThan(1e-6)
 
     const end = engine.update([makeHand({ cx: 0.54, mode: 'open' })], 66)
-    expect(types(end)).toEqual(['pinch_end'])
+    expect(types(end)).toContain('pinch_end')
     expect(engine.getStatus().activeGestures).toEqual([])
   })
 
@@ -48,7 +48,7 @@ describe('GestureEngine — pinza', () => {
     expect(types(t0)).toEqual(['pinch_start'])
 
     const t50 = engine.update([makeHand({ mode: 'open' })], 50)
-    expect(types(t50)).toEqual(['pinch_end'])
+    expect(types(t50)).toContain('pinch_end')
 
     // Re-pinza antes del cooldown: no debe iniciar todavía.
     expect(engine.update([makeHand({ mode: 'pinch' })], 100)).toEqual([])
@@ -78,8 +78,8 @@ describe('GestureEngine — pinza', () => {
       ],
       0
     )
-    expect(types(start)).toEqual(['pinch_start'])
-    expect(start[0]?.handId).toBe('Left')
+    expect(types(start)).toContain('pinch_start')
+    expect(firstOfType(start, 'pinch_start')?.handId).toBe('Left')
 
     const swapped = engine.update(
       [
@@ -106,7 +106,7 @@ describe('GestureEngine — puño', () => {
     expect(moveEvent.payload.delta[0]).toBeLessThan(0)
 
     const end = engine.update([makeHand({ cx: 0.56, mode: 'open' })], 66)
-    expect(types(end)).toEqual(['grab_end'])
+    expect(types(end)).toContain('grab_end')
   })
 
   it('no confunde un puño con una pinza', () => {
@@ -116,16 +116,101 @@ describe('GestureEngine — puño', () => {
     expect(types(events)).toContain('grab_start')
   })
 
-  it('prioriza la pinza sobre el puño cuando ambas señales coexisten', () => {
+  it('prioriza el puño sobre la pinza cuando el pulgar toca el índice en mano cerrada', () => {
     const engine = new GestureEngine()
-    // Puño con pulgar tocando la punta del índice: cumple pinza y puño a la vez.
+    // Puño con pulgar tocando la punta del índice: puño tiene prioridad absoluta.
     const hand = makeHand({ mode: 'fist' })
     const indexTip = hand.landmarks[8]!
     hand.landmarks[4] = { x: indexTip.x + 0.02, y: indexTip.y, z: 0 }
 
     const events = engine.update([hand], 0)
-    expect(types(events)).toContain('pinch_start')
-    expect(types(events)).not.toContain('grab_start')
+    expect(types(events)).toContain('grab_start')
+    expect(types(events)).not.toContain('pinch_start')
+  })
+
+  it('emite grab_start, grab_move y grab_end independientes para dos puños simultáneos', () => {
+    const engine = new GestureEngine()
+    const start = engine.update(
+      [
+        makeHand({ id: 'Left', cx: 0.3, cy: 0.5, mode: 'fist' }),
+        makeHand({ id: 'Right', cx: 0.7, cy: 0.5, mode: 'fist' })
+      ],
+      0
+    )
+    const starts = start.filter((event) => event.type === 'grab_start')
+    expect(starts).toHaveLength(2)
+    expect(starts.map((event) => event.handId).sort()).toEqual(['Left', 'Right'])
+
+    const move = engine.update(
+      [
+        makeHand({ id: 'Left', cx: 0.25, cy: 0.5, mode: 'fist' }),
+        makeHand({ id: 'Right', cx: 0.75, cy: 0.5, mode: 'fist' })
+      ],
+      33
+    )
+    const moves = move.filter((event) => event.type === 'grab_move')
+    expect(moves).toHaveLength(2)
+    expect(moves.map((event) => event.handId).sort()).toEqual(['Left', 'Right'])
+
+    const releaseOne = engine.update(
+      [
+        makeHand({ id: 'Left', cx: 0.25, cy: 0.5, mode: 'open' }),
+        makeHand({ id: 'Right', cx: 0.76, cy: 0.5, mode: 'fist' })
+      ],
+      66
+    )
+    expect(releaseOne.some((event) => event.type === 'grab_end' && event.handId === 'Left')).toBe(
+      true
+    )
+    expect(releaseOne.some((event) => event.type === 'grab_move' && event.handId === 'Right')).toBe(
+      true
+    )
+  })
+})
+
+describe('GestureEngine — corte gestual (señal de paz y cuchilla)', () => {
+  it('dispara peace_hold solo tras sostener la señal de paz >= 500 ms y respeta cooldown', () => {
+    const engine = new GestureEngine()
+
+    // Sostener menos de 500 ms y soltar no debe emitir peace_hold.
+    expect(types(engine.update([makeHand({ mode: 'peace' })], 0))).not.toContain('peace_hold')
+    expect(types(engine.update([makeHand({ mode: 'peace' })], 450))).not.toContain('peace_hold')
+    expect(types(engine.update([makeHand({ mode: 'open' })], 480))).not.toContain('peace_hold')
+
+    // Sostener >= 500 ms dispara una sola vez.
+    expect(types(engine.update([makeHand({ mode: 'peace' })], 600))).not.toContain('peace_hold')
+    expect(types(engine.update([makeHand({ mode: 'peace' })], 1050))).not.toContain('peace_hold')
+    const triggered = engine.update([makeHand({ mode: 'peace' })], 1100)
+    expect(types(triggered)).toEqual(['peace_hold'])
+
+    // Mantener la pose sin soltar no vuelve a disparar.
+    expect(types(engine.update([makeHand({ mode: 'peace' })], 1700))).not.toContain('peace_hold')
+
+    // Soltar y reintentar antes de cumplir el cooldown de 900 ms tampoco dispara.
+    engine.update([makeHand({ mode: 'open' })], 1750)
+    engine.update([makeHand({ mode: 'peace' })], 1780)
+    expect(types(engine.update([makeHand({ mode: 'peace' })], 1950))).not.toContain('peace_hold')
+
+    // Superado el cooldown (1100 + 900 = 2000) y 500 ms sostenidos vuelve a disparar.
+    expect(types(engine.update([makeHand({ mode: 'peace' })], 2300))).toEqual(['peace_hold'])
+  })
+
+  it('emite blade_move con ángulo válido cuando la palma abierta se inclina y entrega resúmenes de punteros', () => {
+    const engine = new GestureEngine()
+    const first = engine.update([makeHand({ id: 'Right', mode: 'open', tiltRad: 0 })], 0)
+    const blade1 = firstOfType(first, 'blade_move')
+    expect(blade1).toBeDefined()
+    expect(Number.isFinite(blade1!.payload.angleRad)).toBe(true)
+
+    const second = engine.update([makeHand({ id: 'Right', mode: 'open', tiltRad: 0.45 })], 33)
+    const blade2 = firstOfType(second, 'blade_move')
+    expect(blade2).toBeDefined()
+    expect(Math.abs(blade2!.payload.angleRad - blade1!.payload.angleRad)).toBeGreaterThan(0.05)
+
+    const summaries = engine.getHandPointerSummaries()
+    expect(summaries).toHaveLength(1)
+    expect(summaries[0]?.handId).toBe('Right')
+    expect(summaries[0]?.mode).toBe('blade')
   })
 })
 
@@ -148,11 +233,11 @@ describe('GestureEngine — swipe con palma abierta', () => {
 
   it('detecta swipe a la izquierda (en coordenadas de pantalla espejada) una sola vez', () => {
     const { all } = runSwipe([
+      { cx: 0.2 },
       { cx: 0.3 },
-      { cx: 0.36 },
-      { cx: 0.42 },
-      { cx: 0.48 },
-      { cx: 0.54 }
+      { cx: 0.4 },
+      { cx: 0.5 },
+      { cx: 0.6 }
     ])
     const swipes = all.filter((event) => event.type.startsWith('swipe_'))
     expect(swipes).toHaveLength(1)
@@ -161,18 +246,18 @@ describe('GestureEngine — swipe con palma abierta', () => {
   })
 
   it('detecta swipe a la derecha', () => {
-    const { all } = runSwipe([{ cx: 0.7 }, { cx: 0.64 }, { cx: 0.58 }, { cx: 0.52 }])
+    const { all } = runSwipe([{ cx: 0.8 }, { cx: 0.7 }, { cx: 0.6 }, { cx: 0.5 }])
     const swipes = all.filter((event) => event.type.startsWith('swipe_'))
     expect(swipes.map((event) => event.type)).toEqual(['swipe_right'])
   })
 
   it('detecta swipe vertical hacia arriba y hacia abajo', () => {
-    const up = runSwipe([{ cy: 0.75 }, { cy: 0.69 }, { cy: 0.63 }, { cy: 0.57 }])
+    const up = runSwipe([{ cy: 0.8 }, { cy: 0.72 }, { cy: 0.64 }, { cy: 0.56 }])
     expect(up.all.filter((event) => event.type.startsWith('swipe_')).map((event) => event.type)).toEqual([
       'swipe_up'
     ])
 
-    const down = runSwipe([{ cy: 0.35 }, { cy: 0.41 }, { cy: 0.47 }, { cy: 0.53 }])
+    const down = runSwipe([{ cy: 0.3 }, { cy: 0.38 }, { cy: 0.46 }, { cy: 0.54 }])
     expect(
       down.all.filter((event) => event.type.startsWith('swipe_')).map((event) => event.type)
     ).toEqual(['swipe_down'])
@@ -182,12 +267,12 @@ describe('GestureEngine — swipe con palma abierta', () => {
     const engine = new GestureEngine()
     const all: GestureEvent[] = []
     // Primer swipe rápido entre 0 y 99 ms.
-    const fast = [0.3, 0.36, 0.42, 0.48]
+    const fast = [0.2, 0.3, 0.4, 0.5]
     fast.forEach((cx, index) => {
       all.push(...engine.update([makeHand({ cx, mode: 'open' })], index * 33))
     })
     // Giro inmediato en sentido contrario: el cooldown de 450 ms lo suprime.
-    const reverse = [0.48, 0.42, 0.36, 0.3, 0.24]
+    const reverse = [0.5, 0.4, 0.3, 0.2, 0.1]
     reverse.forEach((cx, index) => {
       all.push(...engine.update([makeHand({ cx, mode: 'open' })], 132 + index * 33))
     })
@@ -310,5 +395,29 @@ describe('GestureEngine — configuración y estado', () => {
     const hand = makeHand({ mode: 'pinch' })
     hand.landmarks[8] = { x: Number.NaN, y: 0.2 }
     expect(engine.update([hand], 0)).toEqual([])
+  })
+
+  it('filtra manos lejanas por debajo de minHandScale sin afectar una mano cercana en el mismo frame', () => {
+    const engine = new GestureEngine()
+    const baseDistant = makeHand({ id: 'Left', cx: 0.2, cy: 0.4, mode: 'pinch' })
+    const distant: HandObservation = {
+      ...baseDistant,
+      // Reduce la escala de 0.25 a 0.03 (< minHandScale = 0.06) simulando alguien al fondo.
+      landmarks: baseDistant.landmarks.map((point) => ({
+        x: 0.2 + (point.x - 0.2) * 0.12,
+        y: 0.4 + (point.y - 0.4) * 0.12,
+        z: point.z
+      }))
+    }
+
+    const onlyDistant = engine.update([distant], 0)
+    expect(onlyDistant).toEqual([])
+    expect(engine.getStatus().handCount).toBe(0)
+
+    const near = makeHand({ id: 'Right', cx: 0.55, cy: 0.55, mode: 'pinch' })
+    const mixed = engine.update([distant, near], 33)
+    expect(types(mixed)).toEqual(['pinch_start'])
+    expect(mixed[0]?.handId).toBe('Right')
+    expect(engine.getStatus().handCount).toBe(1)
   })
 })

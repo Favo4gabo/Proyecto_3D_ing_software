@@ -1,4 +1,4 @@
-import { Boxes, FolderOpen, Loader2, RotateCcw, Wifi, WifiOff, X } from 'lucide-react'
+import { Boxes, FolderOpen, Loader2, RotateCcw, Undo2, Wifi, WifiOff, X } from 'lucide-react'
 import { es } from '../i18n/es'
 import { useMoyaStore } from '../store/useMoyaStore'
 
@@ -12,9 +12,10 @@ export function TopBar({ onOpenModel, onResetCamera, onCloseModel }: TopBarProps
   const loading = useMoyaStore((state) => state.loading)
   const model = useMoyaStore((state) => state.model)
   const online = useMoyaStore((state) => state.online)
+  const requestReassemble = useMoyaStore((state) => state.requestReassemble)
 
   return (
-    <header className="relative z-20 flex h-[62px] shrink-0 items-center justify-between gap-4 border-b border-slate-800/70 bg-[#070c16]/80 px-4 backdrop-blur-xl">
+    <header className="relative z-20 flex h-[62px] shrink-0 items-center justify-between gap-4 border-b border-slate-800/70 bg-[#070c16]/95 px-4">
       {/* Marca */}
       <div className="flex min-w-0 items-center gap-3">
         <div className="relative grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-sky-400 via-sky-500 to-indigo-600 text-white shadow-[0_10px_28px_-8px_rgba(56,189,248,0.9)]">
@@ -57,6 +58,17 @@ export function TopBar({ onOpenModel, onResetCamera, onCloseModel }: TopBarProps
         >
           <RotateCcw size={14} />
           <span className="hidden lg:inline">{es.actions.resetCamera}</span>
+        </button>
+
+        <button
+          type="button"
+          className="btn-secondary"
+          onClick={requestReassemble}
+          disabled={!model}
+          title={es.actions.reassembleTitle}
+        >
+          <Undo2 size={14} />
+          <span className="hidden lg:inline">{es.actions.reassemble}</span>
         </button>
 
         {model ? (

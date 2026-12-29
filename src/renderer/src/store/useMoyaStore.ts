@@ -6,6 +6,7 @@ import {
   type MoyaStoreState,
   type PartMeta,
   type SystemMetrics,
+  type TransformState,
   type Vec3
 } from '../shared/types'
 import { CLIP_GAP_LIMIT, CLIP_OFFSET_LIMIT } from '../engine/DualClipManager'
@@ -32,6 +33,10 @@ export function createInitialMoyaState(): MoyaStoreState {
     selectedPartId: null,
     transformMode: 'translate',
     gestureAxis: 'free',
+    gesturesLocked: false,
+    gestureTarget: 'part',
+    gestureCutActive: false,
+    preferredDelegate: 'GPU',
     explodeFactor: 0,
     clip: {
       ...DEFAULT_CLIP_STATE,
@@ -52,7 +57,8 @@ export function createInitialMoyaState(): MoyaStoreState {
     online: true,
     connectivityCheckedAt: null,
     lastGesture: null,
-    cameraResetTick: 0
+    cameraResetTick: 0,
+    reassembleTick: 0
   }
 }
 
@@ -65,6 +71,7 @@ export const useMoyaStore = create<MoyaStore>()((set, get) => ({
       loading: false,
       selectedPartId: null,
       explodeFactor: 0,
+      gestureCutActive: false,
       lastGesture: null,
       loadError: model ? null : get().loadError
     })
@@ -95,6 +102,36 @@ export const useMoyaStore = create<MoyaStore>()((set, get) => ({
     set({ gestureAxis: axis })
   },
 
+  setGesturesLocked: (locked) => {
+    const next = Boolean(locked)
+    if (get().gesturesLocked === next) {
+      return
+    }
+    set({ gesturesLocked: next })
+  },
+
+  setGestureTarget: (target) => {
+    if (get().gestureTarget === target) {
+      return
+    }
+    set({ gestureTarget: target })
+  },
+
+  setGestureCutActive: (active) => {
+    const next = Boolean(active)
+    if (get().gestureCutActive === next) {
+      return
+    }
+    set({ gestureCutActive: next })
+  },
+
+  setPreferredDelegate: (delegate) => {
+    if (get().preferredDelegate === delegate) {
+      return
+    }
+    set({ preferredDelegate: delegate })
+  },
+
   setExplodeFactor: (factor) => {
     if (!Number.isFinite(factor)) return
     const next = clamp(factor, 0, EXPLODE_MAX_FACTOR)
@@ -117,6 +154,47 @@ export const useMoyaStore = create<MoyaStore>()((set, get) => ({
           scale: [transform.scale[0], transform.scale[1], transform.scale[2]]
         }
       }
+      return { model: { ...state.model, parts } }
+    })
+  },
+
+  updateManyPartTransforms: (entries) => {
+    if (entries.length === 0) {
+      return
+    }
+
+    set((state) => {
+      if (!state.model) {
+        return state
+      }
+
+      const byId = new Map<string, TransformState>()
+      for (const entry of entries) {
+        byId.set(entry.id, entry.transform)
+      }
+
+      let changed = false
+      const parts = state.model.parts.map((part): PartMeta => {
+        const next = byId.get(part.id)
+        if (!next) {
+          return part
+        }
+
+        changed = true
+        return {
+          ...part,
+          transform: {
+            position: [next.position[0], next.position[1], next.position[2]],
+            rotation: [next.rotation[0], next.rotation[1], next.rotation[2]],
+            scale: [next.scale[0], next.scale[1], next.scale[2]]
+          }
+        }
+      })
+
+      if (!changed) {
+        return state
+      }
+
       return { model: { ...state.model, parts } }
     })
   },
@@ -166,6 +244,9 @@ export const useMoyaStore = create<MoyaStore>()((set, get) => ({
         offset: Number.isFinite(offset) ? offset : base.offset,
         gap: Number.isFinite(gap) ? gap : base.gap
       }
+      if (!next.enabled && state.gestureCutActive) {
+        return { clip: next, gestureCutActive: false }
+      }
       return { clip: next }
     })
   },
@@ -196,5 +277,15 @@ export const useMoyaStore = create<MoyaStore>()((set, get) => ({
 
   requestCameraReset: () => {
     set((state) => ({ cameraResetTick: state.cameraResetTick + 1 }))
+  },
+
+  requestReassemble: () => {
+    if (!get().model) {
+      return
+    }
+    set((state) => ({
+      explodeFactor: 0,
+      reassembleTick: state.reassembleTick + 1
+    }))
   }
 }))

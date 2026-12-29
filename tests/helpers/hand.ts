@@ -3,7 +3,7 @@ import type {
   LandmarkPoint
 } from '../../src/renderer/src/vision/GestureEngine'
 
-export type HandMode = 'open' | 'pinch' | 'fist'
+export type HandMode = 'open' | 'pinch' | 'fist' | 'peace'
 
 type Offset = readonly [number, number]
 
@@ -69,21 +69,52 @@ const PINCH: Record<number, Offset> = {
   4: [-0.11, -0.25]
 }
 
+/** Señal de paz (✌️): índice y medio extendidos, anular y meñique doblados. */
+const PEACE: Record<number, Offset> = {
+  ...OPEN,
+  1: [-0.06, 0.13],
+  2: [0.0, 0.14],
+  3: [0.05, 0.14],
+  4: [0.09, 0.13],
+  13: [0.09, 0.06],
+  14: [0.09, 0.1],
+  15: [0.09, 0.14],
+  16: [0.09, 0.17],
+  17: [0.17, 0.08],
+  18: [0.17, 0.12],
+  19: [0.17, 0.15],
+  20: [0.17, 0.18]
+}
+
 export interface HandOptions {
   id?: string
   cx?: number
   cy?: number
   mode?: HandMode
   confidence?: number
+  /** Rotación 2D en radianes alrededor del centro para simular mano inclinada (cuchilla). */
+  tiltRad?: number
 }
 
 export function makeHand(options: HandOptions = {}): HandObservation {
-  const { id = 'Right', cx = 0.5, cy = 0.55, mode = 'open', confidence = 0.95 } = options
-  const table = mode === 'pinch' ? PINCH : mode === 'fist' ? FIST : OPEN
+  const {
+    id = 'Right',
+    cx = 0.5,
+    cy = 0.55,
+    mode = 'open',
+    confidence = 0.95,
+    tiltRad = 0
+  } = options
+  const table =
+    mode === 'pinch' ? PINCH : mode === 'fist' ? FIST : mode === 'peace' ? PEACE : OPEN
+  const cos = Math.cos(tiltRad)
+  const sin = Math.sin(tiltRad)
   const landmarks: LandmarkPoint[] = []
   for (let index = 0; index < 21; index += 1) {
     const offset = table[index]!
-    landmarks.push({ x: cx + offset[0], y: cy + offset[1], z: 0 })
+    const rx = tiltRad === 0 ? offset[0] : offset[0] * cos - offset[1] * sin
+    const ry = tiltRad === 0 ? offset[1] : offset[0] * sin + offset[1] * cos
+    landmarks.push({ x: cx + rx, y: cy + ry, z: 0 })
   }
   return { handId: id, handedness: id.startsWith('Left') ? 'Left' : 'Right', landmarks, confidence }
 }

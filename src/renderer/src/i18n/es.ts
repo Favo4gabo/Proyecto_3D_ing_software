@@ -18,13 +18,19 @@ export const es = {
     changeModel: 'Cambiar modelo',
     closeModel: 'Cerrar modelo',
     resetCamera: 'Centrar vista',
+    reassemble: 'Reensamblar',
+    reassembleTitle: 'Restaurar todas las piezas a su posición, rotación y escala originales',
     retry: 'Reintentar',
     dismiss: 'Descartar aviso',
     showAll: 'Mostrar todo',
     hideAll: 'Ocultar todo',
     invertNormal: 'Invertir normal',
     pauseCamera: 'Pausar cámara',
-    startCamera: 'Activar cámara'
+    startCamera: 'Activar cámara',
+    lockGestures: 'Bloquear gestos',
+    unlockGestures: 'Desbloquear gestos',
+    lockGesturesTitle: 'Bloquea el efecto de los gestos sin apagar la cámara',
+    unlockGesturesTitle: 'Reactiva el control por gestos sobre la escena'
   },
 
   connectivity: {
@@ -164,6 +170,8 @@ export const es = {
     halfASub: 'Lado +normal',
     halfB: 'Mitad B',
     halfBSub: 'Lado −normal',
+    gestureCutTitle: 'Corte gestual (✌️)',
+    gestureCutHint: '1 mano inclina el plano · 2 puños separan mitades',
     note: 'El corte se calcula en la GPU sobre las dos mitades; no modifica la geometría original.',
     disabledHint: 'Activa el corte para previsualizar las mitades y ajustar los planos.'
   },
@@ -172,10 +180,22 @@ export const es = {
     legendTitle: 'Gestos',
     pinch: 'Pinza',
     pinchDesc: 'Toca una pieza y arrástrala',
-    fist: 'Puño',
-    fistDesc: 'Desplaza la pieza seleccionada',
+    pinchPartDesc: (tool: string) => `Apunta a una pieza (${tool}) o vacía para orbitar`,
+    pinchModelDesc: 'Orbita la cámara sin desarmar el modelo',
+    fist: '1 Puño',
+    fistDesc: 'Agarra una pieza o orbita en vacío',
+    fistPartDesc: 'Agarra una pieza o orbita en vacío',
+    fistModelDesc: 'Orbita la cámara 360° sin desarmar piezas',
+    twoFistsEmpty: '2 Puños (vacío)',
+    twoFistsEmptyDesc: 'Separar = acercar · juntar = alejar',
+    twoFistsDual: '2 Puños (2 piezas)',
+    twoFistsDualDesc: 'Mueve ambas capas a la vez',
+    twoFistsSame: '2 Puños (misma)',
+    twoFistsSameDesc: 'Mueve, rota y escala automáticamente',
+    peaceCut: '✌️ 0.5 s',
+    peaceCutDesc: 'Activa/sale de Corte (1 mano plano · 2 puños separan)',
     palm: 'Palma abierta',
-    palmDesc: 'Desliza: ← → cambia de pieza · ↑ ↓ ajusta despiece',
+    palmDesc: 'Desliza ↑ ↓ ajusta despiece',
     twoHands: 'Dos pinzas',
     twoHandsDesc: 'Acerca o aleja la vista',
     labels: {
@@ -185,13 +205,15 @@ export const es = {
       grab_start: 'Puño',
       grab_move: 'Puño',
       grab_end: 'Puño',
-      two_hand_scale_start: 'Escala a dos manos',
-      two_hand_scale_move: 'Escala a dos manos',
-      two_hand_scale_end: 'Escala a dos manos',
+      two_hand_scale_start: 'Zoom 2 manos',
+      two_hand_scale_move: 'Zoom 2 manos',
+      two_hand_scale_end: 'Zoom 2 manos',
       swipe_left: 'Swipe ←',
       swipe_right: 'Swipe →',
       swipe_up: 'Swipe ↑',
-      swipe_down: 'Swipe ↓'
+      swipe_down: 'Swipe ↓',
+      peace_hold: 'Corte gestual ✌️',
+      blade_move: 'Plano de corte'
     },
     none: 'Sin gestos todavía'
   },
@@ -226,6 +248,21 @@ export const es = {
       GPU: 'GPU',
       CPU: 'CPU'
     },
+    delegateToggleTitle: (next: 'GPU' | 'CPU') =>
+      `Cambiar inferencia de manos en el worker a ${next}`,
+    gestureTargetLabel: 'Modo gestual',
+    gestureTargets: {
+      part: 'Pieza',
+      model: 'Modelo'
+    },
+    gestureTargetTitles: {
+      part: 'Manipula piezas individuales (Mover, Rotar o Escalar según la herramienta activa)',
+      model: 'Inspecciona el modelo completo (orbitar y zoom) sin mover piezas sueltas'
+    },
+    gesturesLockedBadge: 'Gestos bloqueados',
+    cameraSelectLabel: 'Seleccionar cámara',
+    cameraDefault: 'Cámara predeterminada',
+    cameraFallback: (index: number) => `Cámara ${index}`,
     offlineHint: 'Sin cámara: el visor y el ratón siguen funcionando.'
   },
 
@@ -240,7 +277,18 @@ export const es = {
     quickHelp: 'Arrastra para orbitar · Rueda para acercar · Clic en una pieza para seleccionar',
     cameraResetDone: 'Vista centrada',
     clipActive: 'Corte 2A activo',
-    explodeActive: (percent: number) => `Despiece ${percent} %`
+    gestureCutActive: 'Corte gestual activo',
+    exitGestureCut: 'Salir del corte gestual',
+    explodeActive: (percent: number) => `Despiece ${percent} %`,
+    reticleOrbit: 'Orbitar',
+    reticleModelMode: 'Modelo completo',
+    reticleScale: 'Zoom 2 manos',
+    reticleBimanual: 'Bimanual',
+    reticleCutPlane: 'Corte activo',
+    reticleCutGap: 'Separar mitades',
+    gesturesLockedStatus: 'Gestos bloqueados',
+    gestureModePart: 'Modo Pieza · Bimanual',
+    gestureModeModel: 'Modelo completo'
   }
 } as const
 

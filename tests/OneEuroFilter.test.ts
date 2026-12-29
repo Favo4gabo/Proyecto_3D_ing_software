@@ -78,6 +78,17 @@ describe('Vec2OneEuroFilter', () => {
     filter.reset()
     expect(filter.filter([0.9, 0.1], 100)).toEqual([0.9, 0.1])
   })
+
+  it('filtra de forma simetrica los ejes X e Y con configuracion por defecto', () => {
+    const filter = new Vec2OneEuroFilter()
+    const samples = [0.1, 0.25, 0.42, 0.38, 0.65, 0.9]
+
+    for (let i = 0; i < samples.length; i += 1) {
+      const value = samples[i]!
+      const [x, y] = filter.filter([value, value], i * 16.67)
+      expect(x).toBe(y)
+    }
+  })
 })
 
 function filteredClose(value: number): boolean {

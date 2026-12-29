@@ -93,6 +93,8 @@ export interface MoyaAPI {
 export type TransformMode = 'translate' | 'rotate' | 'scale'
 /** Eje restringido para el arrastre gestual de piezas. */
 export type GestureAxis = 'x' | 'y' | 'z' | 'free'
+/** Objetivo de manipulación gestual: pieza individual o modelo completo. */
+export type GestureTarget = 'part' | 'model'
 
 export interface TransformState {
   /** Posición local de la pieza en el espacio normalizado del visor. */
@@ -183,6 +185,10 @@ export interface MoyaStoreState {
   selectedPartId: string | null
   transformMode: TransformMode
   gestureAxis: GestureAxis
+  gesturesLocked: boolean
+  gestureTarget: GestureTarget
+  gestureCutActive: boolean
+  preferredDelegate: 'GPU' | 'CPU'
 
   /** 0 = ensamblado; 1..2 = despiece progresivo. */
   explodeFactor: number
@@ -197,6 +203,8 @@ export interface MoyaStoreState {
   lastGesture: GestureEvent | null
   /** Cambia para solicitar a SceneController que recentre la cámara. */
   cameraResetTick: number
+  /** Cambia para solicitar a SceneController que reensamble todas las piezas. */
+  reassembleTick: number
 }
 
 export interface MoyaStoreActions {
@@ -207,9 +215,16 @@ export interface MoyaStoreActions {
   setSelectedPart(id: string | null): void
   setTransformMode(mode: TransformMode): void
   setGestureAxis(axis: GestureAxis): void
+  setGesturesLocked(locked: boolean): void
+  setGestureTarget(target: GestureTarget): void
+  setGestureCutActive(active: boolean): void
+  setPreferredDelegate(delegate: 'GPU' | 'CPU'): void
 
   setExplodeFactor(factor: number): void
   updatePartTransform(id: string, transform: TransformState): void
+  updateManyPartTransforms(
+    entries: ReadonlyArray<{ id: string; transform: TransformState }>
+  ): void
   updatePartState(
     id: string,
     patch: Partial<Pick<PartMeta, 'visible' | 'opacity' | 'color'>>
@@ -222,6 +237,7 @@ export interface MoyaStoreActions {
   setOnline(online: boolean, checkedAt: number): void
   setLastGesture(gesture: GestureEvent | null): void
   requestCameraReset(): void
+  requestReassemble(): void
 }
 
 export interface MoyaStore extends MoyaStoreState, MoyaStoreActions {}
@@ -246,12 +262,18 @@ export type GestureType =
   | 'swipe_right'
   | 'swipe_up'
   | 'swipe_down'
+  | 'peace_hold'
+  | 'blade_move'
 
 export const GESTURE_TIMING = {
   /** Cooldown/debounce de flancos para eventos discretos (ms). */
   eventCooldownMs: 400,
   /** Cooldown específico tras detectar un swipe (ms). */
-  swipeCooldownMs: 450
+  swipeCooldownMs: 450,
+  /** Tiempo mínimo sosteniendo la señal de paz para alternar corte gestual (ms). */
+  peaceHoldMs: 500,
+  /** Cooldown tras emitir `peace_hold` (ms). */
+  peaceCooldownMs: 900
 } as const
 
 interface GestureEventBase<T extends GestureType, P> {
@@ -293,6 +315,10 @@ export interface SwipePayload extends PointPayload {
   direction: SwipeDirection
 }
 
+export interface BladeMovePayload extends MovePayload {
+  angleRad: number
+}
+
 export type GestureEvent =
   | GestureEventBase<'pinch_start', PointPayload>
   | GestureEventBase<'pinch_move', MovePayload>
@@ -307,6 +333,8 @@ export type GestureEvent =
   | GestureEventBase<'swipe_right', SwipePayload>
   | GestureEventBase<'swipe_up', SwipePayload>
   | GestureEventBase<'swipe_down', SwipePayload>
+  | GestureEventBase<'peace_hold', PointPayload>
+  | GestureEventBase<'blade_move', BladeMovePayload>
 
 export interface GestureStatus {
   handCount: number

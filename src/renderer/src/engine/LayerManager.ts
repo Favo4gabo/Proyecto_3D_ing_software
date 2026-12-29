@@ -27,6 +27,9 @@ export interface PartRecord {
   materialsA: THREE.Material[]
   materialsB: THREE.Material[]
   materialArrayMode: boolean
+  initialPosition: THREE.Vector3
+  initialRotation: THREE.Euler
+  initialScale: THREE.Vector3
   basePositionA: THREE.Vector3
   basePositionB: THREE.Vector3
   explodeOffsetLocal: THREE.Vector3
@@ -115,8 +118,6 @@ export class LayerManager {
     halfRootB.name = 'MOYA_HalfB'
     const fitGroupA = new THREE.Group()
     fitGroupA.name = 'MOYA_FitA'
-    const fitGroupB = new THREE.Group()
-    fitGroupB.name = 'MOYA_FitB'
 
     const originalMaterials = new Set<THREE.Material>()
 
@@ -193,6 +194,9 @@ export class LayerManager {
           materialsA: listA,
           materialsB: [],
           materialArrayMode: Array.isArray(object.material),
+          initialPosition: object.position.clone(),
+          initialRotation: object.rotation.clone(),
+          initialScale: object.scale.clone(),
           basePositionA: object.position.clone(),
           basePositionB: object.position.clone(),
           explodeOffsetLocal: new THREE.Vector3(),
@@ -212,7 +216,7 @@ export class LayerManager {
       const cloned = cloneObject3D(fitGroupA) as THREE.Group
       cloned.name = 'MOYA_FitB'
       cloned.userData = { moyaHalf: 'B' }
-      fitGroupB.add(cloned)
+      halfRootB.add(cloned)
       halfRootB.visible = false
       modelRoot.updateMatrixWorld(true)
 
@@ -322,7 +326,18 @@ export class LayerManager {
   setHalfVisibility(showHalfA: boolean, showHalfB: boolean): void {
     this.halfAEnabled = showHalfA
     this.halfBEnabled = showHalfB
-    for (const record of this.records) this.refreshRecordVisibility(record)
+
+    if (this.halfRootA) {
+      this.halfRootA.visible = showHalfA
+    }
+
+    if (this.halfRootB) {
+      this.halfRootB.visible = showHalfB
+    }
+
+    for (const record of this.records) {
+      this.refreshRecordVisibility(record)
+    }
   }
 
   setPartVisible(id: string, visible: boolean): void {
@@ -392,6 +407,48 @@ export class LayerManager {
 
     record.meshA.position.set(position[0], position[1], position[2])
     record.meshB.position.set(position[0], position[1], position[2])
+  }
+
+  /**
+   * Restaura posición, rotación y escala iniciales de importación en ambas
+   * mitades y devuelve el lote de transformaciones para sincronizar el store.
+   */
+  resetAllPartTransforms(): Array<{ id: string; transform: TransformState }> {
+    const restored: Array<{ id: string; transform: TransformState }> = []
+
+    for (const record of this.records) {
+      record.basePositionA.copy(record.initialPosition)
+      record.basePositionB.copy(record.initialPosition)
+
+      for (const mesh of [record.meshA, record.meshB]) {
+        mesh.position.copy(record.initialPosition)
+        mesh.rotation.copy(record.initialRotation)
+        mesh.scale.copy(record.initialScale)
+      }
+
+      restored.push({
+        id: record.id,
+        transform: {
+          position: [
+            record.initialPosition.x,
+            record.initialPosition.y,
+            record.initialPosition.z
+          ],
+          rotation: [
+            record.initialRotation.x,
+            record.initialRotation.y,
+            record.initialRotation.z
+          ],
+          scale: [
+            record.initialScale.x,
+            record.initialScale.y,
+            record.initialScale.z
+          ]
+        }
+      })
+    }
+
+    return restored
   }
 
   setExplodeOffset(id: string, offsetLocal: THREE.Vector3): void {

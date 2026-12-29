@@ -92,6 +92,9 @@ export class ModelLoader {
     try {
       // Recursos auxiliares (texturas, .bin, .mtl) disponibles como blob URLs locales.
       for (const file of files) {
+        if (file === primary) {
+          continue
+        }
         const url = URL.createObjectURL(new Blob([toArrayBuffer(file.data)], { type: mimeForExt(file.ext) }))
         objectUrls.push(url)
         blobUrlsByName.set(file.name.toLowerCase(), url)
